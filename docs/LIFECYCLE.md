@@ -54,7 +54,7 @@ fresh read of the code, so it is spent only where a fresh context buys something
 
 | Reason | Where | Small product | Large product |
 |---|---|---|---|
-| **Independent check** — the builder never judges its own work | finish review; T1 security pass; harden audit and its one fix review | quick review (2) + audit if exposed (1, +1 if it found fixes) | full review (~9) + one pass per T1 feature + audit (1, +1 if it found fixes) |
+| **Independent check** — the builder never judges its own work | finish review; `/forge:feature` review before its PR; T1 security pass; harden audit and its one fix review | quick review (2) + audit if exposed (1, +1 if it found fixes) | full review (~9) + one pass per T1 feature + audit (1, +1 if it found fixes) |
 | **Real parallelism** | builders of independent features | none: built in order | one per parallel feature |
 | **Context protection** | anything that would flood the session | the session's call | the session's call |
 

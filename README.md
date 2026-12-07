@@ -114,8 +114,8 @@ refutation, fail-closed release gates — and on *not making you babysit it*.
   a smoke test. You stop paying for exhaustive validation on scaffolding and concentrate it
   on the dangerous 20%. Overridable per feature. Details: [docs/RISK-TIERS.md](docs/RISK-TIERS.md).
 - **The builder never verifies itself.** Reviews run in a fresh agent context that never saw
-  the builder's reasoning, so they can't inherit its blind spots: per feature for risky code,
-  over the whole result at the finish.
+  the builder's reasoning, so they can't inherit its blind spots: before every feature PR,
+  a security pass for risky code, and over the whole result at a build's finish.
 - **Model routing by decision density, not vibes.** Four tiers: judgment rides your session
   model; building rides the build tier; well-defined execution drops a tier; mechanical
   sweeps drop to the cheapest. On Claude that is session / Opus / Sonnet / Haiku; on other
