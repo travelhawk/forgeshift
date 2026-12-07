@@ -142,12 +142,13 @@ function killTree(child) {
 // Isolated from the user's own setup: no user/local settings (so no installed plugins),
 // no MCP servers, no auto-memory, the user's global CLAUDE.md excluded. Skills in the
 // user's skill folder still load (no flag drops them without dropping --plugin-dir too);
-// both arms see the same ones.
+// both arms see the same ones. --add-dir lets skills read $FORGE_HOME; the baseline is a
+// throwaway worktree and the candidate a copy, so an edit there never reaches the repo.
 export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
   const home = homedir().replace(/\\/g, '/')
   const settings = { autoMemoryEnabled: false, claudeMdExcludes: [`${home}/.claude/CLAUDE.md`, `${home}/.claude/rules/**`, '**/CLAUDE.md'] }
   return ['-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose',
-    '--plugin-dir', harnessDir, '--setting-sources', 'project', '--settings', JSON.stringify(settings),
+    '--plugin-dir', harnessDir, '--add-dir', harnessDir, '--setting-sources', 'project', '--settings', JSON.stringify(settings),
     '--strict-mcp-config', '--no-session-persistence', '--permission-mode', 'acceptEdits',
     '--permission-prompts', 'none', '--max-budget-usd', '1',
     ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]

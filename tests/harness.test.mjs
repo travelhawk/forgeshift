@@ -766,6 +766,17 @@ suite('retro swarm loop', () => {
     assert.match(src, /State the falsifier/i, 'every applied change carries an observable did-it-work signal')
     assert.match(src, /unverified — not applied/i, 'unproven items are reported, never committed')
   })
+
+  // A change replaces the old harness only after a real A/B run says so (2026-12-07).
+  test('retro proves a change on the live bench, logs the verdict, never reads the holdout', () => {
+    const src = read('skills', 'retro', 'SKILL.md')
+    assert.match(src, /evals\/bench\/DECISIONS\.md/, 'the decisions log is read before proposing')
+    assert.match(src, /evals\/bench\/dev\/<id>\.json/, 'the friction becomes a dev case')
+    assert.match(src, /Never read or edit `evals\/bench\/holdout\/`/, 'the holdout is off limits to the proposer')
+    assert.match(src, /node evals\/bench\.mjs --base HEAD --log/, 'the bench runs old vs new and logs the verdict')
+    assert.match(src, /The verdict decides, not you/, 'adopt or discard follows the bench, not the agent')
+    assert.match(src, /unproven, never better/i, 'an unmeasured change is never claimed better')
+  })
 })
 
 // --- 2026-09-11 workflow eval fixes ------------------------------------------------

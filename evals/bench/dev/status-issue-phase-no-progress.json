@@ -7,9 +7,17 @@
     "package.json": "{\"name\":\"notes\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.mjs\"}}\n",
     "test.mjs": "console.log('ok 1 - notes save')\n"
   },
-  "allowedTools": ["Bash(node *)", "Bash(npm test*)", "Bash(git *)", "Bash(gh *)"],
+  "allowedTools": [
+    "Bash",
+    "PowerShell"
+  ],
   "checks": [
-    { "file": "PROGRESS.md", "missing": true },
-    { "output": "Next" }
+    {
+      "file": "PROGRESS.md",
+      "missing": true
+    },
+    {
+      "output": "Next"
+    }
   ]
 }

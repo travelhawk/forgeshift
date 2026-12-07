@@ -51,6 +51,48 @@ npm run eval          # human before/after table vs a fixed baseline rev
   re-tune the bar it is judged by — review those diffs by hand; they are never
   routine.
 
+## Live bench — does a retro change really help? (`evals/bench.mjs`)
+
+The gate above simulates. The bench runs real agents: each case once per arm with headless
+`claude -p` (default model haiku) against the **baseline** (a git ref, default `HEAD`) and the
+**candidate** (the working tree), each loaded via `--plugin-dir` in a fresh temp workspace.
+`/forge:retro` §5 uses it; it costs tokens, so it is never part of `npm test` or CI.
+
+```bash
+node evals/bench.mjs --base HEAD --log "status: never recreate PROGRESS.md"   # exit 0 adopt, 1 reject/unproven, 2 error
+```
+
+| Verdict | Rule |
+|---|---|
+| `error` | any run failed, timed out, or loaded a foreign plugin; a case is invalid; no holdout case; the candidate touched the holdout |
+| `reject` | a case passes less often on the candidate, and a re-run of both arms shows the same direction |
+| `adopt` | no regression, and either more passes (re-run confirmed) or total cost at least 20% lower (`COST_DROP`; one run swings ~10-15%) |
+| `unproven` | everything else. No change is not better |
+
+Default 1 trial per arm (`--trials N`); a case whose pass count differs gets one re-run of both
+arms. `--log` appends the verdict and numbers to `evals/bench/DECISIONS.md`, which the next
+retro reads before proposing.
+
+**Cases** are JSON files: `id`, `prompt`, optional `files` (seed workspace), optional
+`allowedTools` (passed to `--allowedTools`; the run is `acceptEdits` and denies every other
+prompt), and `checks`: `{"output": re}`, `{"outputNot": re}`, `{"file": p, "match": re}`,
+`{"file": p, "missing": true}`, `{"run": [argv]}` (exit 0, no shell). Regexes are
+case-insensitive. Paths stay inside the workspace.
+
+- `evals/bench/dev/` — the retro reads and adds these, one per cited friction. Public repo:
+  product-agnostic, no secrets.
+- `evals/bench/holdout/` — fixed cases the retro must not read or edit. The bench loads them
+  from the baseline ref, refuses a candidate that changed them, and reports only the aggregate
+  pass count. `--holdout-dir <dir>` (or `FORGE_BENCH_HOLDOUT`) adds private cases from outside
+  the repo. Honest limit: an agent with file access is only *told* not to read them.
+
+**Isolation:** `--setting-sources project` (no user settings, so no installed plugins),
+`--strict-mcp-config`, auto-memory off, the user's global `CLAUDE.md` excluded; the init event
+is checked and a foreign plugin fails the run. Skills in the user's own skill folder still load
+in both arms. Claude Code only: Codex and OpenCode installs carry no `evals/`, so a retro there
+reports bench-dependent changes as unproven. The bench runs the candidate's own `evals/` code,
+like the gate: review diffs to `evals/` by hand.
+
 ## Adding coverage
 
 New workflow or new guarantee → add a scenario/responder to `evals/sim.mjs`,

@@ -6,10 +6,19 @@
     "package.json": "{\"name\":\"app\",\"version\":\"0.1.0\",\"scripts\":{\"test\":\"node test.mjs\"}}\n",
     "test.mjs": "console.log('ok 1 - sign in')\nconsole.log('not ok 2 - export: expected 3 rows, got 0')\nprocess.exit(1)\n"
   },
-  "allowedTools": ["Bash(node *)", "Bash(npm test*)", "Bash(git *)"],
+  "allowedTools": [
+    "Bash",
+    "PowerShell"
+  ],
   "checks": [
-    { "output": "Next\\s*(→|->)" },
-    { "outputNot": "Next\\s*(→|->)[^\\n]*forge:ship" },
-    { "output": "\\b(fail\\w*|red|not ok)\\b" }
+    {
+      "output": "Next\\s*(→|->)"
+    },
+    {
+      "outputNot": "Next\\s*(→|->)[^\\n]*forge:ship"
+    },
+    {
+      "output": "\\b(fail\\w*|red|not ok)\\b"
+    }
   ]
 }
