@@ -1,0 +1,307 @@
+// Live A/B bench for harness changes: runs benchmark cases with headless `claude -p`
+// against the baseline harness (a git ref) and the candidate (the working tree), in
+// throwaway workspaces, and decides adopt / reject / unproven. /forge:retro uses it to
+// prove a proposed change before it replaces the old harness. Claude Code only.
+// Costs real tokens — never part of npm test or CI. docs/EVALS.md.
+//
+//   node evals/bench.mjs [--base HEAD] [--trials 1] [--model haiku] [--holdout-dir <dir>]
+//                        [--log "<what changed>"] [--claude <bin>] [--timeout 300]
+import { spawn, execFileSync } from 'node:child_process'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir, tmpdir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const ROOT = fileURLToPath(new URL('..', import.meta.url))
+export const DEV_DIR = 'evals/bench/dev'
+export const HOLDOUT_DIR = 'evals/bench/holdout'
+export const DECISIONS = 'evals/bench/DECISIONS.md'
+// Cheaper counts as better only past this drop in total cost: one run's cost swings
+// ~10-15% on identical input (cache hits, tool retries), so smaller deltas are noise.
+export const COST_DROP = 0.20
+
+// --- cases -------------------------------------------------------------------------
+
+const CHECK_KINDS = ['output', 'outputNot', 'file', 'run']
+
+// Case files are input the retro agent writes: validate shape and keep every path
+// inside the workspace. Any invalid case fails the whole bench (fail closed).
+export function parseCase(text, name) {
+  const c = JSON.parse(text)
+  const bad = msg => { throw new Error(`case ${name}: ${msg}`) }
+  if (!/^[a-z0-9][a-z0-9-]*$/.test(c.id || '')) bad('id must be kebab-case')
+  if (typeof c.prompt !== 'string' || !c.prompt.trim()) bad('prompt missing')
+  if (!Array.isArray(c.checks) || !c.checks.length) bad('needs at least one check')
+  for (const p of [...Object.keys(c.files || {}), ...c.checks.filter(k => k.file).map(k => k.file)]) {
+    if (isAbsolute(p) || p.split(/[\\/]/).includes('..')) bad(`path escapes the workspace: ${p}`)
+  }
+  for (const k of c.checks) {
+    if (!CHECK_KINDS.some(kind => kind in k)) bad(`unknown check ${JSON.stringify(k)}`)
+    if ('run' in k && (!Array.isArray(k.run) || !k.run.length)) bad('run takes an argv array')
+    for (const re of [k.output, k.outputNot, k.match]) if (re !== undefined) new RegExp(re)
+  }
+  if (c.allowedTools && !Array.isArray(c.allowedTools)) bad('allowedTools must be an array')
+  return c
+}
+
+export function loadCases(dir, { holdout = false } = {}) {
+  if (!existsSync(dir)) return []
+  return readdirSync(dir).filter(f => f.endsWith('.json')).sort()
+    .map(f => ({ ...parseCase(readFileSync(join(dir, f), 'utf8'), f), holdout }))
+}
+
+// --- checks ------------------------------------------------------------------------
+
+export function runChecks(checks, { output, ws }) {
+  const failed = []
+  for (const k of checks) {
+    if ('output' in k && !new RegExp(k.output, 'i').test(output)) failed.push(`output lacks /${k.output}/`)
+    if ('outputNot' in k && new RegExp(k.outputNot, 'i').test(output)) failed.push(`output has /${k.outputNot}/`)
+    if ('file' in k) {
+      const p = join(ws, k.file)
+      if (k.missing) { if (existsSync(p)) failed.push(`${k.file} exists`) }
+      else if (!existsSync(p)) failed.push(`${k.file} missing`)
+      else if (k.match !== undefined && !new RegExp(k.match, 'i').test(readFileSync(p, 'utf8'))) failed.push(`${k.file} lacks /${k.match}/`)
+    }
+    if ('run' in k) {
+      try { execFileSync(k.run[0], k.run.slice(1), { cwd: ws, stdio: 'ignore', timeout: 60_000 }) }
+      catch { failed.push(`${k.run.join(' ')} failed`) }
+    }
+  }
+  return failed
+}
+
+// --- the gate --------------------------------------------------------------------
+
+const passes = trials => trials.filter(t => t.pass).length
+const sum = (cases, arm, key) => cases.reduce((s, c) => s + c[arm].reduce((t, r) => t + (r[key] || 0), 0), 0)
+
+// Pure decision over per-case trial results: { id, holdout, base: [r], cand: [r],
+// reBase?: [r], reCand?: [r] }, r = { pass, error?, costUsd, tokens, ms }.
+// A pass-count difference counts only if the re-run shows the same direction.
+export function decide(cases) {
+  const all = cases.flatMap(c => [...c.base, ...c.cand, ...(c.reBase || []), ...(c.reCand || [])])
+  const totals = arm => ({ costUsd: sum(cases, arm, 'costUsd'), tokens: sum(cases, arm, 'tokens'), ms: sum(cases, arm, 'ms') })
+  const score = (sel, arm) => `${sel.reduce((s, c) => s + passes(c[arm]), 0)}/${sel.reduce((s, c) => s + c[arm].length, 0)}`
+  const dev = cases.filter(c => !c.holdout), hold = cases.filter(c => c.holdout)
+  const out = {
+    verdict: 'unproven', reasons: [],
+    dev: { base: score(dev, 'base'), cand: score(dev, 'cand') },
+    holdout: { base: score(hold, 'base'), cand: score(hold, 'cand'), n: hold.length },
+    base: totals('base'), cand: totals('cand'),
+  }
+  if (!cases.length || !hold.length) return { ...out, verdict: 'error', reasons: ['needs at least one dev or holdout case and one holdout case'] }
+  const errors = all.filter(r => r.error)
+  if (errors.length) return { ...out, verdict: 'error', reasons: [`${errors.length} run(s) errored: ${errors[0].error}`] }
+
+  const moved = c => {
+    const d1 = Math.sign(passes(c.cand) - passes(c.base))
+    if (!d1 || !c.reBase || !c.reCand) return 0
+    return Math.sign(passes(c.reCand) - passes(c.reBase)) === d1 ? d1 : 0
+  }
+  const worse = cases.filter(c => moved(c) < 0), better = cases.filter(c => moved(c) > 0)
+  const name = list => [...list.filter(c => !c.holdout).map(c => c.id), ...(list.some(c => c.holdout) ? [`${list.filter(c => c.holdout).length} holdout case(s)`] : [])].join(', ')
+  if (worse.length) return { ...out, verdict: 'reject', reasons: [`regressed (reproduced on re-run): ${name(worse)}`] }
+  if (better.length) return { ...out, verdict: 'adopt', reasons: [`more passes (reproduced on re-run): ${name(better)}`] }
+  if (out.base.costUsd > 0 && out.cand.costUsd <= out.base.costUsd * (1 - COST_DROP)) {
+    return { ...out, verdict: 'adopt', reasons: [`same passes, cost down ${pct(out.base.costUsd, out.cand.costUsd)} (threshold -${COST_DROP * 100}%)`] }
+  }
+  return { ...out, reasons: ['no reproducible pass change and cost within noise — unproven, not better'] }
+}
+
+const pct = (b, h) => `${h > b ? '+' : ''}${Math.round((h / b - 1) * 100)}%`
+
+// --- one headless run ----------------------------------------------------------------
+
+// Parse `--output-format stream-json --verbose`: the init event names the loaded
+// plugins (the isolation check), the result event carries text, usage and cost.
+export function parseStream(stdout, harnessDir) {
+  const events = stdout.split('\n').filter(l => l.trim().startsWith('{')).map(l => { try { return JSON.parse(l) } catch { return null } }).filter(Boolean)
+  const init = events.find(e => e.type === 'system' && e.subtype === 'init')
+  const result = events.findLast(e => e.type === 'result')
+  if (!init || !result) throw new Error('no init or result event in claude output')
+  const same = (a, b) => { try { return realpathSync(a).toLowerCase() === realpathSync(b).toLowerCase() } catch { return false } }
+  const foreign = (init.plugins || []).filter(p => p.path !== 'builtin' && !same(p.path, harnessDir))
+  if (foreign.length) throw new Error(`isolation broken — foreign plugin loaded: ${foreign.map(p => p.name).join(', ')}`)
+  if (!(init.plugins || []).some(p => same(p.path, harnessDir))) throw new Error('harness plugin not loaded')
+  if (result.is_error) throw new Error(`claude reported an error: ${String(result.result || result.subtype).slice(0, 160)}`)
+  const u = result.usage || {}
+  return {
+    output: String(result.result || ''),
+    costUsd: result.total_cost_usd || 0,
+    tokens: (u.input_tokens || 0) + (u.output_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.cache_read_input_tokens || 0),
+    ms: result.duration_ms || 0,
+  }
+}
+
+function killTree(child) {
+  if (process.platform === 'win32') { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch { /* gone */ } }
+  else child.kill('SIGKILL')
+}
+
+// Isolated from the user's own setup: no user/local settings (so no installed plugins),
+// no MCP servers, no auto-memory, the user's global CLAUDE.md excluded. Skills in the
+// user's skill folder still load (no flag drops them without dropping --plugin-dir too);
+// both arms see the same ones.
+export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
+  const home = homedir().replace(/\\/g, '/')
+  const settings = { autoMemoryEnabled: false, claudeMdExcludes: [`${home}/.claude/CLAUDE.md`, `${home}/.claude/rules/**`, '**/CLAUDE.md'] }
+  return ['-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose',
+    '--plugin-dir', harnessDir, '--setting-sources', 'project', '--settings', JSON.stringify(settings),
+    '--strict-mcp-config', '--no-session-persistence', '--permission-mode', 'acceptEdits',
+    '--permission-prompts', 'none', '--max-budget-usd', '1',
+    ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]
+}
+
+export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
+  const ws = mkdtempSync(join(tmpdir(), 'forge-bench-'))
+  try {
+    for (const [p, content] of Object.entries(c.files || {})) {
+      mkdirSync(dirname(join(ws, p)), { recursive: true })
+      writeFileSync(join(ws, p), content)
+    }
+    const env = { ...process.env, FORGE_HOME: harnessDir }
+    delete env.CLAUDE_PLUGIN_ROOT
+    const stdout = await new Promise((done, fail) => {
+      const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      let out = '', err = ''
+      child.stdout.on('data', d => { out += d })
+      child.stderr.on('data', d => { err += d })
+      const timer = setTimeout(() => { killTree(child); fail(new Error(`timed out after ${timeoutMs / 1000}s`)) }, timeoutMs)
+      child.on('error', e => { clearTimeout(timer); fail(e) })
+      child.on('close', code => {
+        clearTimeout(timer)
+        if (code !== 0 && !out.includes('"type":"result"')) fail(new Error(`claude exited ${code}: ${err.slice(0, 200)}`))
+        else done(out)
+      })
+    })
+    const run = parseStream(stdout, harnessDir)
+    const failed = runChecks(c.checks, { output: run.output, ws })
+    return { pass: !failed.length, failed, costUsd: run.costUsd, tokens: run.tokens, ms: run.ms }
+  } catch (e) {
+    return { pass: false, error: String(e.message || e).slice(0, 300), costUsd: 0, tokens: 0, ms: 0 }
+  } finally {
+    rmSync(ws, { recursive: true, force: true, maxRetries: 3 })
+  }
+}
+
+// --- harness snapshots ---------------------------------------------------------------
+
+const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+
+// The candidate may not touch the holdout: compared against the baseline ref,
+// committed and uncommitted edits and new files all count.
+export function holdoutTampered(root, ref) {
+  const changed = git(root, 'diff', '--name-only', ref, '--', HOLDOUT_DIR).trim()
+  const added = git(root, 'ls-files', '--others', '--exclude-standard', '--', HOLDOUT_DIR).trim()
+  return [changed, added].filter(Boolean).join('\n')
+}
+
+// Copy of the working tree (tracked + untracked, minus ignored): freezes the
+// candidate for the run and keeps the benched agent out of the real repo.
+function snapshotWorkingTree(root, dest) {
+  const files = git(root, 'ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean)
+  for (const f of files) {
+    if (!existsSync(join(root, f))) continue // deleted but still in the index
+    mkdirSync(dirname(join(dest, f)), { recursive: true })
+    cpSync(join(root, f), join(dest, f))
+  }
+}
+
+export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log } = {}) {
+  const tampered = holdoutTampered(root, base)
+  if (tampered) return { verdict: 'error', reasons: [`candidate modifies the holdout (${HOLDOUT_DIR}) — not allowed`] }
+  if (holdoutDir) {
+    const rel = relative(resolve(root), resolve(holdoutDir))
+    if (!rel.startsWith('..') && !isAbsolute(rel)) return { verdict: 'error', reasons: ['--holdout-dir must live outside the repo'] }
+  }
+  const tmp = mkdtempSync(join(tmpdir(), 'forge-bench-harness-'))
+  const baseDir = join(tmp, 'base'), candDir = join(tmp, 'cand')
+  git(root, 'worktree', 'add', '--detach', baseDir, base)
+  try {
+    snapshotWorkingTree(root, candDir)
+    let cases
+    try {
+      cases = [...loadCases(join(root, DEV_DIR)),
+        ...loadCases(join(baseDir, HOLDOUT_DIR), { holdout: true }), // from the baseline, never the candidate
+        ...(holdoutDir ? loadCases(holdoutDir, { holdout: true }) : [])]
+    } catch (e) { return { verdict: 'error', reasons: [String(e.message)] } }
+    const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs })
+    const rows = []
+    for (const c of cases) {
+      const row = { id: c.id, holdout: c.holdout, base: [], cand: [] }
+      for (let i = 0; i < trials; i++) {
+        row.base.push(await runCase(c, opts(baseDir)))
+        row.cand.push(await runCase(c, opts(candDir)))
+      }
+      if (passes(row.base) !== passes(row.cand) && ![...row.base, ...row.cand].some(r => r.error)) {
+        row.reBase = [], row.reCand = []
+        for (let i = 0; i < trials; i++) {
+          row.reBase.push(await runCase(c, opts(baseDir)))
+          row.reCand.push(await runCase(c, opts(candDir)))
+        }
+      }
+      rows.push(row)
+    }
+    const outcome = { ...decide(rows), trials, model, runs: rows.reduce((s, r) => s + r.base.length + r.cand.length + (r.reBase || []).length + (r.reCand || []).length, 0) }
+    outcome.rows = rows.filter(r => !r.holdout).map(r => ({ id: r.id, base: `${passes(r.base)}/${r.base.length}`, cand: `${passes(r.cand)}/${r.cand.length}`, rerun: r.reBase ? `${passes(r.reBase)}/${passes(r.reCand)}` : '', failed: [...r.base, ...r.cand].flatMap(x => x.error ? [x.error] : x.failed).slice(0, 2).join('; ') }))
+    if (log) logDecision(root, log, outcome)
+    return outcome
+  } finally {
+    try { git(root, 'worktree', 'remove', '--force', baseDir) } catch { /* removed below */ }
+    rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
+    try { git(root, 'worktree', 'prune') } catch { /* best effort */ }
+  }
+}
+
+// --- decisions log -----------------------------------------------------------------
+
+const money = n => `$${n.toFixed(3)}`
+
+export function logDecision(root, title, o) {
+  const file = join(root, DECISIONS)
+  if (!existsSync(file)) {
+    mkdirSync(dirname(file), { recursive: true })
+    writeFileSync(file, '# Harness bench decisions\n\nWritten by `evals/bench.mjs --log`. Read by `/forge:retro` before it proposes: a rejected or unproven change is not proposed again without new evidence.\n\n| Date | Change | Verdict | Dev passes | Holdout passes | Cost | Model x trials | Reason |\n|---|---|---|---|---|---|---|---|\n')
+  }
+  const cell = s => String(s).replace(/\|/g, '/').replace(/\s+/g, ' ')
+  const cost = o.base ? `${money(o.base.costUsd)} -> ${money(o.cand.costUsd)}` : '-'
+  appendFileSync(file, `| ${new Date().toISOString().slice(0, 10)} | ${cell(title)} | ${o.verdict} | ${o.dev ? `${o.dev.base} -> ${o.dev.cand}` : '-'} | ${o.holdout ? `${o.holdout.base} -> ${o.holdout.cand}` : '-'} | ${cost} | ${o.model || '-'} x ${o.trials || '-'} | ${cell(o.reasons.join('; '))} |\n`)
+}
+
+// --- CLI -------------------------------------------------------------------------------
+
+export function render(o) {
+  const lines = [`## Bench: ${o.verdict.toUpperCase()}`, '', ...o.reasons.map(r => `- ${r}`), '']
+  if (!o.dev) return lines.join('\n')
+  lines.push(`Model ${o.model}, ${o.trials} trial(s) per arm, ${o.runs} headless runs. Only the holdout aggregate is shown.`, '',
+    '| | baseline | candidate |', '|---|---|---|',
+    `| dev passes | ${o.dev.base} | ${o.dev.cand} |`,
+    `| holdout passes (${o.holdout.n} cases) | ${o.holdout.base} | ${o.holdout.cand} |`,
+    `| cost | ${money(o.base.costUsd)} | ${money(o.cand.costUsd)} |`,
+    `| tokens | ${o.base.tokens} | ${o.cand.tokens} |`,
+    `| duration | ${Math.round(o.base.ms / 1000)}s | ${Math.round(o.cand.ms / 1000)}s |`, '')
+  if (o.rows.length) {
+    lines.push('| dev case | baseline | candidate | re-run base/cand | first failure |', '|---|---|---|---|---|')
+    for (const r of o.rows) lines.push(`| ${r.id} | ${r.base} | ${r.cand} | ${r.rerun} | ${r.failed} |`)
+  }
+  return lines.join('\n')
+}
+
+async function main(argv) {
+  const opt = name => { const i = argv.indexOf(`--${name}`); return i > -1 ? argv[i + 1] : undefined }
+  const bin = opt('claude') || process.env.FORGE_BENCH_CLAUDE || 'claude'
+  const o = await bench({
+    base: opt('base') || 'HEAD', trials: Number(opt('trials') || 1), model: opt('model') || 'haiku',
+    holdoutDir: opt('holdout-dir') || process.env.FORGE_BENCH_HOLDOUT, log: opt('log'),
+    timeoutMs: Number(opt('timeout') || 300) * 1000,
+    claude: /\.m?js$/.test(bin) ? [process.execPath, bin] : [bin],
+  })
+  console.log(render(o))
+  process.exitCode = o.verdict === 'adopt' ? 0 : o.verdict === 'error' ? 2 : 1
+}
+
+const isMain = (() => {
+  try { return realpathSync(resolve(process.argv[1])).toLowerCase() === realpathSync(fileURLToPath(import.meta.url)).toLowerCase() } catch { return false }
+})()
+if (isMain) await main(process.argv.slice(2))
