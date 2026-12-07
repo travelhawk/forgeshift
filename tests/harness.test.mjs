@@ -1194,7 +1194,7 @@ suite('builder diff base', () => {
       g(repo, 'init', '-q', '-b', 'forge/run')
       g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'commit.gpgsign', 'false')
       writeFileSync(join(repo, 'a.txt'), 'base\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'base')
-      const out = execFileSync('bash', [p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      const out = execFileSync('git', ['-c', 'alias.fsh=!bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
       const kv = Object.fromEntries(out.trim().split(/\r?\n/).map(l => l.split(/=(.*)/s).slice(0, 2)))
       assert.equal(kv.BASE, g(repo, 'rev-parse', 'HEAD'), 'BASE is the commit the branch was cut from')
       const wt = kv.WORKTREE
