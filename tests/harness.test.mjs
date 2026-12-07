@@ -776,6 +776,10 @@ suite('retro swarm loop', () => {
     assert.match(src, /node evals\/bench\.mjs --base HEAD --log/, 'the bench runs old vs new and logs the verdict')
     assert.match(src, /The verdict decides, not you/, 'adopt or discard follows the bench, not the agent')
     assert.match(src, /unproven, never better/i, 'an unmeasured change is never claimed better')
+    assert.match(src, /Edit this ONE change/, 'one change per bench, so the verdict belongs to it')
+    assert.ok(src.indexOf('FORGE_HOME="') < src.indexOf('$FORGE_HOME/'), '$FORGE_HOME is defined before it is used')
+    assert.match(src, /clone the `repository` URL/, 'a cache install benches in a clone, never in the cache')
+    assert.match(src, /Rejected and\s+unproven changes are never applied/, 'only adopted changes reach this machine')
   })
 })
 

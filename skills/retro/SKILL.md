@@ -90,8 +90,20 @@ would settle it. They are not proposed and not committed.
 
 ## 4. Propose (max 5, ranked by measured pain)
 
-Read `$FORGE_HOME/evals/bench/DECISIONS.md` first: a change logged `reject` or `unproven` is
-not proposed again without new evidence.
+**The harness checkout.** Every edit and every bench run happens in a git checkout of the
+harness, never in a bare install:
+
+```bash
+FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"
+```
+
+If `git -C "$FORGE_HOME" rev-parse --show-toplevel` prints `$FORGE_HOME`, that is the checkout.
+Otherwise it is a marketplace-cache install with no repo: clone the `repository` URL from
+`$FORGE_HOME/.claude-plugin/plugin.json` into the scratchpad; the clone is the checkout. `cd`
+into the checkout; paths below are relative to it.
+
+Read `evals/bench/DECISIONS.md` first: a change logged `reject` or `unproven` is not proposed
+again without new evidence.
 
 | Friction | Fix layer |
 |---|---|
@@ -106,54 +118,41 @@ Per item, in this order: **evidence locator → verified cause → the exact cha
 effect → falsifier.** The user approves or rejects each. A proposal presented without its
 locator is not ready to be approved.
 
-## 5. Prove it — old harness vs new, real runs
+## 5. Prove it — one change at a time, old harness vs new
 
-An approved change replaces the old harness only if it measurably wins. Needs Claude Code and
-a git checkout of the harness (the repo, or the §7 clone); without both it is **unproven**.
+An approved change replaces the old harness only if it measurably wins on real runs. Needs
+Claude Code; on another host every change is **unproven**. Per approved change, in order:
 
-1. **Add a case**: the cited friction as `evals/bench/dev/<id>.json` (format: `docs/EVALS.md`),
-   failing on the old harness for the cited reason. The repo is public: no product names, no
-   secrets.
-2. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
+1. **Generalize.** The harness is product-agnostic; the evidence never is. Name the mechanism,
+   not the instance ("leaked test workers starve later waves", not "kill orphaned vitest
+   workers"). A trap specific to one stack belongs in that **playbook**, one specific to a
+   single product in **that product's** `AGENTS.md`: would it still be true for a CLI tool in
+   Rust? Grep the touched files for the product's name, framework, libraries and domain words.
+   Keep the *number* that made the case.
+2. **Edit this ONE change** in the checkout, uncommitted. **Cut prose, never contracts**:
+   `tests/harness.test.mjs` pins exact phrases; a broken pin means restore the phrase, never
+   relax the regex or delete the test (hard rule 1). A regex with a literal space does not
+   match across a newline.
+3. **Add a case**: the cited friction as `evals/bench/dev/<id>.json` (format: `docs/EVALS.md`),
+   failing on the old harness for the cited reason. Existing cases are not edited. The repo is
+   public: no product names, no secrets.
+4. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
    candidate that edits it; not reading it rests on you alone.
-3. **Bench** the uncommitted change: `node evals/bench.mjs --base HEAD --log "<change>"`.
-4. **The verdict decides, not you.** `adopt` → apply (§6), bench table in the commit message.
-   `reject` or `unproven` → revert the harness edit, keep the case and the log line, report it
-   unproven, never better. `error` → nothing adopted; fix the setup, at most two re-runs.
+5. **Bench**: `node evals/bench.mjs --base HEAD --log "<change>"`.
+6. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
+   - `adopt` → commit change + case + log line, evidence and bench table in the message
+     ("retro: allow pnpm create — kickoff prompted 3x during recipes build").
+   - `reject` or `unproven` → revert the harness edit, commit case + log line only. Report it
+     unproven, never better.
+   - `error` → nothing committed; fix the setup, at most two re-runs.
 
-## 6. Apply — generalize first
+## 6. Apply to this machine
 
-Changes land in the local install (`FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`), so
-this machine benefits immediately.
-
-**The harness is product-agnostic. The evidence never is.** Every lesson arrives wearing the
-clothes of the product that produced it — a framework, a database, a language, a domain noun.
-Strip them:
-
-- **Name the mechanism, not the instance.** "Leaked test workers starve later waves" is a rule;
-  "kill orphaned vitest workers" is a note about one product's toolchain.
-- **A trap belongs in the harness only if it recurs across products.** One that is real but
-  specific to a stack belongs in that **playbook**; one specific to a single product belongs in
-  **that product's** `AGENTS.md`, not here. Ask per item: would this still be true for a CLI
-  tool in Rust? No → it is not a harness change.
-- **Grep before you commit.** Search the files you touched for the product's name, its
-  framework, its libraries and its domain vocabulary. Playbooks are the one place stack names
-  legitimately live.
-- Keep the *number* that made the case (a measured duration, a failure count).
-
-**Cut prose, never contracts.** `tests/harness.test.mjs` pins exact phrases because they encode
-contracts. A broken pin means: restore the phrase; do not relax the regex, and never delete a
-test to get green (hard rule 1). A regex with a literal space does not match across a newline.
-
-Suite green before any commit (hard rule 11), one commit per adopted change with the evidence
-in the message ("retro: allow pnpm create — kickoff prompted 3x during recipes build").
-Rejected and unverified items not in `DECISIONS.md` get one line each in the closing commit
-body so the next retro does not re-propose them.
-
-**A marketplace-cache install has no repo** — apply the edits anyway, and say plainly that the
-next plugin update overwrites them, which makes the §7 PR the only durable path. Its
-git-dependent tests cannot pass in a cache; note them as environmental rather than "fixing"
-them.
+Checkout is `$FORGE_HOME`: the adopted commits are live. **A marketplace-cache install** gets
+only the adopted files copied from the clone into `$FORGE_HOME`; say plainly that the next
+plugin update overwrites them, which makes the §7 PR the only durable path. Rejected and
+unproven changes are never applied. Unverified items not in `DECISIONS.md` get one line each
+in the closing report so the next retro does not re-propose them.
 
 ## 7. Propose upstream (ask — this is the swarm loop)
 
@@ -174,10 +173,10 @@ never assume yes.
 
 On yes:
 
-1. Resolve the upstream (`git -C "$FORGE_HOME" remote get-url origin`; no repo → ask once).
+1. Resolve the upstream (`git remote get-url origin` in the checkout).
 2. **Base the branch on the remote, not on local state** — `git fetch origin`, then
-   `git checkout -b retro/<slug> origin/<default-branch>`, and re-apply the changes there. On a
-   cache install, clone the remote into the scratchpad and apply the edits in that clone.
+   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick the adopted commits
+   there. On a cache install the §4 clone is that tree.
 3. `npm ci && npm test` green in the PR tree before pushing (hard rule 11) — this is also where
    the git-dependent tests finally run for real. Run `npm run eval:gate` too: upstream CI
    re-runs both, and a measured regression (quality down, cost past budget — `docs/EVALS.md`)
