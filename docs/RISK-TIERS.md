@@ -40,8 +40,12 @@ diff is the truth. So in both lanes (`feature-pipeline` and the direct `/forge:f
 the builder of a T2/T3 reads its own diff and names any sensitive surface in it, and a named
 surface gets an independent security read: in `/forge:build` as the finish review's priority
 (that review reads every line anyway), in `/forge:feature` as its own security pass. It only
-ever raises depth. Depth depends on tier and diff, never on which lane built it. The
-`/forge:build` finish review sweeps every tier, T1 paths first.
+ever raises depth. Test depth and the security read depend on tier and diff,
+never on which lane built it. Where the general review sits does depend on the lane, because
+every PR gets one first:
+`/forge:feature` opens its own PR, so it runs a `forge-quench` review on the diff for every
+tier before that PR. `/forge:build` integrates first and opens one delivery PR, so its finish
+review covers every tier there, T1 paths first.
 
 A T1 change never skips verify, however small: a 5-line auth-cookie change is still T1.
 
@@ -70,6 +74,7 @@ The session seeds the tags at kickoff/adopt/next. Override in three places: edit
 marker on disk (durable), adjust the tier shown in the start message of `/forge:build` (per batch),
 or run `/forge:feature F3 as tier 1` (per run).
 
-T3's smoke test is the right-sized test, never a skipped one. T2 and T3 are not
-*individually* reviewed, but never unreviewed: the merge gate runs the full suite, and the
-integrated `deep-review` reads every line before `/forge:ship`.
+T3's smoke test is the right-sized test, never a skipped one. In `/forge:build` T2 and T3
+are not *individually* reviewed, but never unreviewed: the merge gate runs the full suite,
+and the finish review reads every line before the delivery PR. In `/forge:feature` every
+tier gets its own review before its PR.

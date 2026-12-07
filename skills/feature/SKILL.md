@@ -1,6 +1,6 @@
 ---
 name: feature
-description: Build one feature through the quality loop - failing test, implement, full suite, and a fresh-context security pass where the risk calls for it. Use for any feature or task from the spec/PROGRESS.md, or an ad-hoc feature request during a build.
+description: Build one feature through the quality loop - failing test, implement, full suite, a fresh-context review before the PR, and a security pass where the risk calls for it. Use for any feature or task from the spec/PROGRESS.md, or an ad-hoc feature request during a build.
 argument-hint: "[feature description or F# from the spec]"
 ---
 
@@ -50,15 +50,15 @@ list several.
 - **E2E: at most one spec, often none** — only for what no other layer can reach, written
   after the feature works.
 
-## 4. Verify — fresh context only where the builder cannot check itself
+## 4. Verify — a fresh-context review before any PR
 
-Run the **full suite and the e2e suite here**, before integrating. That is the check for
-every tier.
+Run the **full suite and the e2e suite here**, before integrating. Then, for **every tier**,
+one fresh-context review: `forge-quench` on `git diff --merge-base HEAD <branch>`, given the
+done-criteria. This lane opens its own PR, so its PR is never unreviewed.
 
 - **T1** — add one fresh-context pass (`forge-warden`) on the diff: security, plus the
   done-criteria on their failure paths. Done only when it passes. A T1 change never skips it,
   however small.
-- **T2/T3** — no per-feature review. The `deep-review` before ship reads every line.
 
 **The diff can raise the tier.** The tier came from the feature's description; the diff is
 the truth. Read `git diff --merge-base HEAD <branch>` and name any sensitive surface in it:
@@ -66,8 +66,9 @@ authn/authz, a tenant-scoped query, an external-input parser, token/secret handl
 or shell, output another program interprets. A named surface adds the T1 pass.
 Raises depth only, never lowers it.
 
-Fix CONFIRMED critical/high now. Medium/low: fix the cheap ones, list the rest in the PR
-body; the user is not asked to triage.
+Fix CONFIRMED critical/high before the PR, re-running the suite and the reviewer that
+raised them; at most 2 fix rounds, then they go into the PR body as open. Medium/low: fix
+the cheap ones, list the rest in the PR body; the user is not asked to triage.
 
 ## 5. Deliver — one PR for this task
 
@@ -76,12 +77,13 @@ One feature or task is one PR by definition here; whether a larger change should
 standards (`$FORGE_HOME/AGENTS.md` § Standards).
 
 - `git push -u origin feature/<...>`, then `gh pr create --head feature/<...> --base main
-  --body-file <scratchpad>` — body = summary, done-criteria checklist, step-4 evidence.
+  --body-file <scratchpad>` — body = summary, done-criteria checklist, step-4 evidence and
+  review result (reviewers run, findings fixed, findings left open).
   `--head` keeps the session checkout on main. Wait for the required checks and fix red ones.
 - Leave the PR open: the merge into a protected branch is the user's call. On their word it
   squash-merges (`gh pr merge <n> --squash --delete-branch`).
 - **No remote:** offer `gh repo create --private --source .` once; declined → `git merge
-  --no-ff`. Never an unreviewed fast-forward onto main.
+  --no-ff`, only after the step-4 review. Never an unreviewed fast-forward onto main.
 
 ## 6. Close
 

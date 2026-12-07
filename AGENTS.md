@@ -33,8 +33,9 @@ outcome in the PR body. Before writing there, make sure it is ignored:
 `node "$FORGE_HOME/scripts/forge-git.mjs" ignore-local` (products older than 0.13 ignore only
 `.forge/`). Name any forge rule set aside.
 
-Every feature carries a **risk tier** (T1/T2/T3) set at spec time; validation depth branches
-on it, identically in every lane. Full scheme: `docs/RISK-TIERS.md`
+Every feature carries a **risk tier** (T1/T2/T3) set at spec time; test depth and the
+security pass branch on it, identically in every lane. A `/forge:feature` or `/forge:build`
+PR gets a fresh-context review first, whatever the tier. Full scheme: `docs/RISK-TIERS.md`
 
 ## Commands
 

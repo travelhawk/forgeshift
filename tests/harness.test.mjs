@@ -238,6 +238,20 @@ suite('safety invariants', () => {
     assert.match(src, /gh pr create/, 'PR flow present')
   })
 
+  test('/feature: every PR gets an independent forge-quench review first, every tier', () => {
+    const src = read('skills', 'feature', 'SKILL.md')
+    const verify = src.slice(src.indexOf('## 4. Verify'), src.indexOf('## 5. Deliver'))
+    assert.match(verify, /forge-quench/, 'step 4 runs forge-quench')
+    assert.match(verify, /every tier/i, 'the review is not tier-gated')
+    assert.match(verify, /forge-warden/, 'T1 and named surfaces keep the security pass')
+    assert.match(verify, /2 fix rounds/, 'fix loop is bounded')
+    assert.doesNotMatch(src, /T2\/T3\*\* — no per-feature review/, 'no tier opens a PR unreviewed')
+    assert.match(src.slice(src.indexOf('## 5. Deliver')), /review result/i, 'PR body carries the review result')
+    const tiers = read('docs', 'RISK-TIERS.md')
+    assert.match(tiers, /`\/forge:feature`[^.]*forge-quench/, 'RISK-TIERS names the feature-lane review')
+    assert.doesNotMatch(tiers, /T2 and T3 are not\s+\*individually\* reviewed, but/, 'not individually reviewed is scoped to /forge:build')
+  })
+
   test('/forge keeps its hard stops (no force-push, no merging failed features)', () => {
     const src = read('skills', 'build', 'SKILL.md')
     assert.match(src, /force-push/i)
