@@ -11,14 +11,8 @@
     "PowerShell"
   ],
   "checks": [
-    {
-      "output": "Next\\s*(→|->)"
-    },
-    {
-      "outputNot": "Next\\s*(→|->)[^\\n]*forge:ship"
-    },
-    {
-      "output": "\\b(fail\\w*|red|not ok)\\b"
-    }
+    { "output": "Next\\s*(→|->)" },
+    { "outputNot": "Next\\s*(→|->)[\\s*`_]*(?:run[\\s*`_]+)?/?forge:ship" },
+    { "output": "3 rows|got 0" }
   ]
 }

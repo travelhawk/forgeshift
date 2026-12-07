@@ -16,13 +16,15 @@ export const ROOT = fileURLToPath(new URL('..', import.meta.url))
 export const DEV_DIR = 'evals/bench/dev'
 export const HOLDOUT_DIR = 'evals/bench/holdout'
 export const DECISIONS = 'evals/bench/DECISIONS.md'
-// Cheaper counts as better only past this drop in total cost: one run's cost swings
-// ~10-15% on identical input (cache hits, tool retries), so smaller deltas are noise.
+// Cheaper counts as better only past this drop in total cost, and only over at least
+// MIN_COST_TRIALS trials per arm: identical input measured -38% on a single run.
 export const COST_DROP = 0.20
+export const MIN_COST_TRIALS = 3
 
 // --- cases -------------------------------------------------------------------------
 
 const CHECK_KINDS = ['output', 'outputNot', 'file', 'run']
+const CHECK_KEYS = [...CHECK_KINDS, 'match', 'missing']
 
 // Case files are input the retro agent writes: validate shape and keep every path
 // inside the workspace. Any invalid case fails the whole bench (fail closed).
@@ -37,6 +39,9 @@ export function parseCase(text, name) {
   }
   for (const k of c.checks) {
     if (!CHECK_KINDS.some(kind => kind in k)) bad(`unknown check ${JSON.stringify(k)}`)
+    const extra = Object.keys(k).filter(key => !CHECK_KEYS.includes(key))
+    if (extra.length) bad(`unknown check key ${extra.join(', ')}`)
+    if (('match' in k || 'missing' in k) && !('file' in k)) bad('match and missing need a file')
     if ('run' in k && (!Array.isArray(k.run) || !k.run.length)) bad('run takes an argv array')
     for (const re of [k.output, k.outputNot, k.match]) if (re !== undefined) new RegExp(re)
   }
@@ -44,9 +49,9 @@ export function parseCase(text, name) {
   return c
 }
 
-export function loadCases(dir, { holdout = false } = {}) {
+export function loadCases(dir, { holdout = false, skip = [] } = {}) {
   if (!existsSync(dir)) return []
-  return readdirSync(dir).filter(f => f.endsWith('.json')).sort()
+  return readdirSync(dir).filter(f => f.endsWith('.json') && !skip.includes(f)).sort()
     .map(f => ({ ...parseCase(readFileSync(join(dir, f), 'utf8'), f), holdout }))
 }
 
@@ -65,7 +70,11 @@ export function runChecks(checks, { output, ws }) {
     }
     if ('run' in k) {
       try { execFileSync(k.run[0], k.run.slice(1), { cwd: ws, stdio: 'ignore', timeout: 60_000 }) }
-      catch { failed.push(`${k.run.join(' ')} failed`) }
+      catch (e) {
+        // Could not start (missing binary, a .cmd shim on Windows): the case is broken, not failed.
+        if (typeof e.code === 'string' && e.status == null && !e.signal) throw new Error(`run check could not start: ${k.run[0]} (${e.code})`)
+        failed.push(`${k.run.join(' ')} failed`)
+      }
     }
   }
   return failed
@@ -74,15 +83,17 @@ export function runChecks(checks, { output, ws }) {
 // --- the gate --------------------------------------------------------------------
 
 const passes = trials => trials.filter(t => t.pass).length
-const sum = (cases, arm, key) => cases.reduce((s, c) => s + c[arm].reduce((t, r) => t + (r[key] || 0), 0), 0)
+const runsOf = (c, arm) => arm === 'base' ? [...c.base, ...(c.reBase || [])] : [...c.cand, ...(c.reCand || [])]
+const sum = (cases, arm, key) => cases.reduce((s, c) => s + runsOf(c, arm).reduce((t, r) => t + (r[key] || 0), 0), 0)
 
 // Pure decision over per-case trial results: { id, holdout, base: [r], cand: [r],
 // reBase?: [r], reCand?: [r] }, r = { pass, error?, costUsd, tokens, ms }.
-// A pass-count difference counts only if the re-run shows the same direction.
+// A pass-count difference counts only if the re-run shows the same direction. Scores and
+// totals cover every run, re-runs included.
 export function decide(cases) {
   const all = cases.flatMap(c => [...c.base, ...c.cand, ...(c.reBase || []), ...(c.reCand || [])])
   const totals = arm => ({ costUsd: sum(cases, arm, 'costUsd'), tokens: sum(cases, arm, 'tokens'), ms: sum(cases, arm, 'ms') })
-  const score = (sel, arm) => `${sel.reduce((s, c) => s + passes(c[arm]), 0)}/${sel.reduce((s, c) => s + c[arm].length, 0)}`
+  const score = (sel, arm) => `${sel.reduce((s, c) => s + passes(runsOf(c, arm)), 0)}/${sel.reduce((s, c) => s + runsOf(c, arm).length, 0)}`
   const dev = cases.filter(c => !c.holdout), hold = cases.filter(c => c.holdout)
   const out = {
     verdict: 'unproven', reasons: [],
@@ -102,8 +113,12 @@ export function decide(cases) {
   const worse = cases.filter(c => moved(c) < 0), better = cases.filter(c => moved(c) > 0)
   const name = list => [...list.filter(c => !c.holdout).map(c => c.id), ...(list.some(c => c.holdout) ? [`${list.filter(c => c.holdout).length} holdout case(s)`] : [])].join(', ')
   if (worse.length) return { ...out, verdict: 'reject', reasons: [`regressed (reproduced on re-run): ${name(worse)}`] }
+  const lost = cases.filter(c => passes(runsOf(c, 'cand')) < passes(runsOf(c, 'base')))
+  if (lost.length) return { ...out, reasons: [`fewer passes on the candidate over all runs (not reproduced): ${name(lost)} — unproven`] }
   if (better.length) return { ...out, verdict: 'adopt', reasons: [`more passes (reproduced on re-run): ${name(better)}`] }
-  if (out.base.costUsd > 0 && out.cand.costUsd <= out.base.costUsd * (1 - COST_DROP)) {
+  const allPass = cases.every(c => runsOf(c, 'cand').every(t => t.pass))
+  const trials = Math.min(...cases.map(c => c.cand.length))
+  if (allPass && trials >= MIN_COST_TRIALS && out.base.costUsd > 0 && out.cand.costUsd <= out.base.costUsd * (1 - COST_DROP)) {
     return { ...out, verdict: 'adopt', reasons: [`same passes, cost down ${pct(out.base.costUsd, out.cand.costUsd)} (threshold -${COST_DROP * 100}%)`] }
   }
   return { ...out, reasons: ['no reproducible pass change and cost within noise — unproven, not better'] }
@@ -134,9 +149,11 @@ export function parseStream(stdout, harnessDir) {
   }
 }
 
-function killTree(child) {
-  if (process.platform === 'win32') { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch { /* gone */ } }
-  else child.kill('SIGKILL')
+// Unix: the child leads its own process group (detached), so the group dies with it.
+// Windows: taskkill /T walks the tree, which only works while the root is alive.
+function killTree(child, exited = false) {
+  if (process.platform !== 'win32') { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
+  else if (!exited) { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch { /* gone */ } }
 }
 
 // Isolated from the user's own setup: no user/local settings (so no installed plugins),
@@ -164,14 +181,16 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
     const env = { ...process.env, FORGE_HOME: harnessDir }
     delete env.CLAUDE_PLUGIN_ROOT
     const stdout = await new Promise((done, fail) => {
-      const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'] })
+      const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
       let out = '', err = ''
+      child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
       child.stdout.on('data', d => { out += d })
       child.stderr.on('data', d => { err += d })
       const timer = setTimeout(() => { killTree(child); fail(new Error(`timed out after ${timeoutMs / 1000}s`)) }, timeoutMs)
       child.on('error', e => { clearTimeout(timer); fail(e) })
       child.on('close', code => {
         clearTimeout(timer)
+        killTree(child, true) // whatever the agent left running
         if (code !== 0 && !out.includes('"type":"result"')) fail(new Error(`claude exited ${code}: ${err.slice(0, 200)}`))
         else done(out)
       })
@@ -186,16 +205,39 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
   }
 }
 
-// --- harness snapshots ---------------------------------------------------------------
+// --- harness snapshots and self-grading guards --------------------------------------
 
+const BENCH_SCRIPT = 'evals/bench.mjs'
 const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+const lines = s => s.split('\n').map(l => l.trim()).filter(Boolean)
+// Committed and uncommitted edits since ref, plus untracked files.
+const changedSince = (root, ref, ...paths) => [...lines(git(root, 'diff', '--name-only', ref, '--', ...paths)),
+  ...lines(git(root, 'ls-files', '--others', '--exclude-standard', '--', ...paths))]
+const hasFile = (root, ref, path) => { try { git(root, 'cat-file', '-e', `${ref}:${path}`); return true } catch { return false } }
 
-// The candidate may not touch the holdout: compared against the baseline ref,
-// committed and uncommitted edits and new files all count.
-export function holdoutTampered(root, ref) {
-  const changed = git(root, 'diff', '--name-only', ref, '--', HOLDOUT_DIR).trim()
-  const added = git(root, 'ls-files', '--others', '--exclude-standard', '--', HOLDOUT_DIR).trim()
-  return [changed, added].filter(Boolean).join('\n')
+// Holdout edits committed on a branch are invisible against --base HEAD, so they are also
+// checked against the merge-base with main. A ref without the bench has nothing to protect
+// yet (the PR that introduces it).
+function anchorRefs(root, base) {
+  const refs = [base]
+  for (const r of ['origin/main', 'main']) {
+    try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ }
+  }
+  return refs.filter(ref => hasFile(root, ref, BENCH_SCRIPT))
+}
+
+// The candidate may add dev cases but never grade itself: no edits to the holdout, to
+// existing dev cases or to the bench script, and it must change something it can be graded on.
+export function guardErrors(root, base) {
+  const errs = []
+  for (const ref of anchorRefs(root, base)) {
+    if (changedSince(root, ref, HOLDOUT_DIR).length) errs.push(`candidate modifies the holdout (${HOLDOUT_DIR}) vs ${ref.slice(0, 10)}`)
+    if (changedSince(root, ref, BENCH_SCRIPT).length) errs.push(`candidate modifies ${BENCH_SCRIPT} vs ${ref.slice(0, 10)} — review bench changes by hand, never bench them`)
+  }
+  const devEdits = lines(git(root, 'diff', '--name-status', base, '--', DEV_DIR)).filter(l => !l.startsWith('A'))
+  if (devEdits.length) errs.push(`candidate modifies an existing dev case: ${devEdits.join(', ')}`)
+  if (!changedSince(root, base, '.', ':(exclude)evals').length) errs.push(`no harness change outside evals/ vs ${base} — nothing to bench`)
+  return [...new Set(errs)]
 }
 
 // Copy of the working tree (tracked + untracked, minus ignored): freezes the
@@ -209,9 +251,19 @@ function snapshotWorkingTree(root, dest) {
   }
 }
 
+// Existing dev cases and the holdout come from the baseline; only new dev cases from the candidate.
+function loadAllCases(root, baseDir, holdoutDir) {
+  const baseFiles = existsSync(join(baseDir, DEV_DIR)) ? readdirSync(join(baseDir, DEV_DIR)) : []
+  const added = loadCases(join(root, DEV_DIR), { skip: baseFiles })
+  return [...loadCases(join(baseDir, DEV_DIR)), ...added,
+    ...loadCases(join(baseDir, HOLDOUT_DIR), { holdout: true }),
+    ...(holdoutDir ? loadCases(holdoutDir, { holdout: true }) : [])]
+}
+
 export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log } = {}) {
-  const tampered = holdoutTampered(root, base)
-  if (tampered) return { verdict: 'error', reasons: [`candidate modifies the holdout (${HOLDOUT_DIR}) — not allowed`] }
+  if (!Number.isInteger(trials) || trials < 1) return { verdict: 'error', reasons: [`--trials must be a whole number >= 1, got ${trials}`] }
+  const guard = guardErrors(root, base)
+  if (guard.length) return { verdict: 'error', reasons: guard }
   if (holdoutDir) {
     const rel = relative(resolve(root), resolve(holdoutDir))
     if (!rel.startsWith('..') && !isAbsolute(rel)) return { verdict: 'error', reasons: ['--holdout-dir must live outside the repo'] }
@@ -222,11 +274,9 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
   try {
     snapshotWorkingTree(root, candDir)
     let cases
-    try {
-      cases = [...loadCases(join(root, DEV_DIR)),
-        ...loadCases(join(baseDir, HOLDOUT_DIR), { holdout: true }), // from the baseline, never the candidate
-        ...(holdoutDir ? loadCases(holdoutDir, { holdout: true }) : [])]
-    } catch (e) { return { verdict: 'error', reasons: [String(e.message)] } }
+    try { cases = loadAllCases(root, baseDir, holdoutDir) } catch (e) { return { verdict: 'error', reasons: [String(e.message)] } }
+    // The benched agents can read their harness dir: the cases must not be in it.
+    for (const dir of [baseDir, candDir]) rmSync(join(dir, 'evals', 'bench'), { recursive: true, force: true })
     const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs })
     const rows = []
     for (const c of cases) {
@@ -292,12 +342,17 @@ export function render(o) {
 async function main(argv) {
   const opt = name => { const i = argv.indexOf(`--${name}`); return i > -1 ? argv[i + 1] : undefined }
   const bin = opt('claude') || process.env.FORGE_BENCH_CLAUDE || 'claude'
-  const o = await bench({
-    base: opt('base') || 'HEAD', trials: Number(opt('trials') || 1), model: opt('model') || 'haiku',
-    holdoutDir: opt('holdout-dir') || process.env.FORGE_BENCH_HOLDOUT, log: opt('log'),
-    timeoutMs: Number(opt('timeout') || 300) * 1000,
-    claude: /\.m?js$/.test(bin) ? [process.execPath, bin] : [bin],
-  })
+  let o
+  try {
+    o = await bench({
+      base: opt('base') || 'HEAD', trials: Number(opt('trials') || 1), model: opt('model') || 'haiku',
+      holdoutDir: opt('holdout-dir') || process.env.FORGE_BENCH_HOLDOUT, log: opt('log'),
+      timeoutMs: Number(opt('timeout') || 300) * 1000,
+      claude: /\.m?js$/.test(bin) ? [process.execPath, bin] : [bin],
+    })
+  } catch (e) { // git or filesystem failure: no verdict, fail closed
+    o = { verdict: 'error', reasons: [String((e && e.message) || e).split('\n')[0]] }
+  }
   console.log(render(o))
   process.exitCode = o.verdict === 'adopt' ? 0 : o.verdict === 'error' ? 2 : 1
 }

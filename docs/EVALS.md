@@ -64,34 +64,41 @@ node evals/bench.mjs --base HEAD --log "status: never recreate PROGRESS.md"   # 
 
 | Verdict | Rule |
 |---|---|
-| `error` | any run failed, timed out, or loaded a foreign plugin; a case is invalid; no holdout case; the candidate touched the holdout |
+| `error` | a run failed, timed out or loaded a foreign plugin; a `run` check could not start; a case is invalid; no holdout case; bad `--trials`; nothing outside `evals/` changed; the candidate edits the holdout, an existing dev case or `evals/bench.mjs` |
 | `reject` | a case passes less often on the candidate, and a re-run of both arms shows the same direction |
-| `adopt` | no regression, and either more passes (re-run confirmed) or total cost at least 20% lower (`COST_DROP`; one run swings ~10-15%) |
+| `adopt` | no case passes less often over all runs (re-runs included), and either more passes (re-run confirmed) or, with every candidate run passing and `--trials` >= 3 (`MIN_COST_TRIALS`), total cost at least 20% lower (`COST_DROP`; one run on identical input measured -38%) |
 | `unproven` | everything else. No change is not better |
 
 Default 1 trial per arm (`--trials N`); a case whose pass count differs gets one re-run of both
-arms. `--log` appends the verdict and numbers to `evals/bench/DECISIONS.md`, which the next
-retro reads before proposing.
+arms. Scores and totals include the re-runs. `--log` appends the verdict and numbers to
+`evals/bench/DECISIONS.md`, which the next retro reads before proposing.
 
 **Cases** are JSON files: `id`, `prompt`, optional `files` (seed workspace), optional
 `allowedTools` (passed to `--allowedTools`; the run is `acceptEdits` and denies every other
 prompt), and `checks`: `{"output": re}`, `{"outputNot": re}`, `{"file": p, "match": re}`,
-`{"file": p, "missing": true}`, `{"run": [argv]}` (exit 0, no shell). Regexes are
-case-insensitive. Paths stay inside the workspace.
+`{"file": p, "missing": true}`, `{"run": [argv]}` (exit 0, no shell; on Windows name the real
+executable, not an `npm` shim). Regexes are case-insensitive. Paths stay inside the workspace.
+Checks must require the work: a gutted answer has to fail them (`tests/bench.test.mjs` runs the
+shipped cases against good and bad sample output).
+
+**No self-grading.** Existing dev cases and the holdout load from the baseline ref; only new dev
+cases come from the candidate. The candidate may not edit the holdout or `evals/bench.mjs` vs
+the baseline or vs the merge-base with main (a ref without the bench has nothing to protect
+yet), nor edit or delete an existing dev case. `evals/bench/` is removed from both harness
+copies before any agent runs.
 
 - `evals/bench/dev/` — the retro reads and adds these, one per cited friction. Public repo:
   product-agnostic, no secrets.
-- `evals/bench/holdout/` — fixed cases the retro must not read or edit. The bench loads them
-  from the baseline ref, refuses a candidate that changed them, and reports only the aggregate
-  pass count. `--holdout-dir <dir>` (or `FORGE_BENCH_HOLDOUT`) adds private cases from outside
-  the repo. Honest limit: an agent with file access is only *told* not to read them.
+- `evals/bench/holdout/` — fixed cases the retro must not read or edit; only the aggregate
+  pass count is reported. `--holdout-dir <dir>` (or `FORGE_BENCH_HOLDOUT`) adds private cases
+  from outside the repo. Honest limit: an agent with file access is only *told* not to read them.
 
 **Isolation:** `--setting-sources project` (no user settings, so no installed plugins),
 `--strict-mcp-config`, auto-memory off, the user's global `CLAUDE.md` excluded; the init event
 is checked and a foreign plugin fails the run. Skills in the user's own skill folder still load
-in both arms. Claude Code only: Codex and OpenCode installs carry no `evals/`, so a retro there
-reports bench-dependent changes as unproven. The bench runs the candidate's own `evals/` code,
-like the gate: review diffs to `evals/` by hand.
+in both arms. A run's whole process tree is killed when it ends or times out. Claude Code only:
+Codex and OpenCode installs carry no `evals/`, so a retro there reports bench-dependent changes
+as unproven.
 
 ## Adding coverage
 
