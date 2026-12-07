@@ -18,7 +18,7 @@
 # human diagnostics go to stderr.
 #
 # Usage:
-#   forge-worktree.sh new-build <index>              -> stdout: BRANCH=..  WORKTREE=..
+#   forge-worktree.sh new-build <index>              -> stdout: BRANCH=..  WORKTREE=..  BASE=..
 #   forge-worktree.sh new-detached <role> <index> <branch>  -> stdout: WORKTREE=..
 #   forge-worktree.sh clean <worktree-path>          -> stdout: CLEANED=..
 set -eu
@@ -47,6 +47,9 @@ case "$sub" in
     git -C "$ROOT" worktree add -b "$branch" "$wt" 1>&2
     echo "BRANCH=${branch}"
     echo "WORKTREE=${wt}"
+    # The commit the branch was cut from: `git diff BASE BRANCH` is the builder's own work
+    # from any worktree, even after the integration branch moves on.
+    echo "BASE=$(git -C "$wt" rev-parse HEAD)"
     ;;
   new-detached)
     role="${1:?new-detached needs <role>}"; idx="${2:?new-detached needs <index>}"; branch="${3:?new-detached needs <branch>}"

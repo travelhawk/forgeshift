@@ -111,15 +111,16 @@ const WT = SCRIPTS ? `bash "${SCRIPTS}/forge-worktree.sh"` : null
 const buildWorktree = i => WT
   ? `Create your ISOLATED worktree with one command from the target repo:\n` +
     `  ${WT} new-build ${i + 1}\n` +
-    `It prints BRANCH=<branch> and WORKTREE=<abs path>. Do ALL work in that WORKTREE (install dependencies ` +
+    `It prints BRANCH=<branch>, WORKTREE=<abs path> and BASE=<sha>. Do ALL work in that WORKTREE (install dependencies ` +
     `there if the project needs them) and report BRANCH as the exact branch name. When done — also on ` +
     `failure — cd back to the target repo and run: ${WT} clean "<the WORKTREE path>" (the branch survives). ` +
     `Only if the script is missing or errors: git worktree add ../wf-build-${i + 1}-<suffix> -b ` +
-    `feature/wf-${i + 1}-<suffix> yourself.`
+    `feature/wf-${i + 1}-<suffix> yourself, and record git rev-parse HEAD in it as BASE before your first commit.`
   : `Work in an ISOLATED git worktree you create yourself: from the target repo run git worktree add ` +
     `../wf-build-${i + 1}-<suffix> -b feature/wf-${i + 1}-<suffix>, <suffix> being a short random alphanumeric ` +
     `string you generate. Never reuse an existing feature/wf-* branch. Do ALL work in that worktree (install ` +
-    `dependencies there if the project needs them). Report the exact branch name. When done — also on ` +
+    `dependencies there if the project needs them). Before your first commit, record git rev-parse HEAD in it ` +
+    `as BASE. Report the exact branch name. When done — also on ` +
     `failure — remove the worktree from the main repo (git worktree remove --force <path>); the branch survives.`
 
 const detachedWorktree = (i, branch) => (WT
@@ -179,7 +180,8 @@ const TEST_DEPTH = {
 const securityCheck = (i, branch, f) => agent(
   `Fresh-context SECURITY verification of a HIGH-RISK (T1) feature. ` +
   `You did not build it; the builder's report is a claim, not evidence. ${detachedWorktree(i, branch)} ` +
-  `Read the diff (git diff --merge-base HEAD "${branch}" from the target repo) and the code it touches. Hunt ` +
+  `Read the diff (git diff --merge-base HEAD "${branch}" from the target repo, not from the detached worktree ` +
+  `where it is empty) and the code it touches. Hunt ` +
   `for real, reachable vulnerabilities: broken or missing authz/authn, tenant/user-boundary escapes, data the ` +
   `caller must not see, injection, secrets in code, unsafe deserialization, path traversal / SSRF on external ` +
   `input, missing signature or idempotency checks on webhooks, session/token handling flaws. ` +
@@ -219,7 +221,8 @@ const results = await pipeline(
     `could not prove with a test here stays OPEN in the body's checklist with the reason — never ticked. ` +
     (f.tier === 'T1'
       ? `sensitive_surfaces: leave it empty, a security pass follows anyway.`
-      : `sensitive_surfaces: after committing, read your own diff (git diff --merge-base HEAD <your branch>) and ` +
+      : `sensitive_surfaces: after committing, read your own diff (git diff <BASE> <your branch>; ` +
+        `--merge-base HEAD is empty inside your own worktree) and ` +
         `name each security-sensitive surface in it — authn/authz, a tenant or user data boundary, raw SQL or ` +
         `shell/eval, secret or token handling, a webhook or external-input parser, file paths or URLs from user ` +
         `input, crypto, output another program interprets. Name it even when you handled it well: naming only ` +

@@ -19,7 +19,9 @@ working, tested, committed code. Every strike deliberate, no wasted blows.
    realistic failure paths, the risky boundary. Extend an existing test before adding one;
    going over budget needs a stated reason. Every test must be able to fail for a reason
    someone cares about.
-3. **Commit per green cycle** with a clear message — not one mega-commit at the end.
+3. **Commit per green cycle** with a clear message — not one mega-commit at the end. Before
+   the first one, note your base: the BASE your brief or `forge-worktree.sh new-build` gave
+   you, else `git rev-parse HEAD`.
 4. **Deviate loudly.** If the plan is wrong, fix the approach and report the deviation with
    your reasoning. A brief that prescribes a *procedure* is a hint, not a contract — its
    author could not see your code. Its **done-criteria and forbidden surfaces** are the
@@ -67,7 +69,8 @@ output, commands run, files changed. If tests fail, say so with the output. If a
 skipped, say that. Name what you could **not** prove and the substitute you ran instead —
 an unprovable criterion reported as open is worth more than a green one that isn't.
 
-Then read your own diff (`git diff --merge-base HEAD <your branch>`) and name every
+Then read your own diff (`git diff <base> <your branch>`; `--merge-base HEAD` is empty
+inside your own worktree) and name every
 security-sensitive surface in it: authn/authz, a tenant or user data boundary, raw SQL or
 shell, secrets or tokens, an external-input parser, output another program interprets. Name
 it even when you handled it well: naming only buys a second look — a fresh security pass in

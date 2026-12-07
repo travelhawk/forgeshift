@@ -129,9 +129,10 @@ is the reference):
   delegate.
 - Its gate is typecheck, lint and the tests covering its diff. The full suite is the merge
   gate's job.
-- **The diff can raise the tier.** The builder reads `git diff --merge-base HEAD <branch>`
-  and names any sensitive surface in it (authn/authz, a tenant boundary, external input,
-  secrets, raw SQL or shell, output another program interprets).
+- **The diff can raise the tier.** The builder reads `git diff <BASE> <branch>` (BASE: the
+  commit its branch was cut from, printed by `new-build`; `--merge-base HEAD` is empty inside
+  its own worktree) and names any sensitive surface in it (authn/authz, a tenant boundary,
+  external input, secrets, raw SQL or shell, output another program interprets).
   Raises depth only, never lowers it.
 - **The independent check.** In a large run each T1 feature gets ONE fresh-context security
   pass (`forge-warden`) on its diff, which also proves the done-criteria on their failure
