@@ -116,10 +116,14 @@ export function decide(cases) {
   const lost = cases.filter(c => passes(runsOf(c, 'cand')) < passes(runsOf(c, 'base')))
   if (lost.length) return { ...out, reasons: [`fewer passes on the candidate over all runs (not reproduced): ${name(lost)} — unproven`] }
   if (better.length) return { ...out, verdict: 'adopt', reasons: [`more passes (reproduced on re-run): ${name(better)}`] }
-  const allPass = cases.every(c => runsOf(c, 'cand').every(t => t.pass))
+  // A dev case the baseline fails in every run is a friction still open on both sides: it
+  // neither blocks a cost claim nor pads it. Every holdout run must pass.
+  const counted = cases.filter(c => c.holdout || passes(runsOf(c, 'base')) > 0)
+  const allPass = counted.every(c => runsOf(c, 'cand').every(t => t.pass))
   const trials = Math.min(...cases.map(c => c.cand.length))
-  if (allPass && trials >= MIN_COST_TRIALS && out.base.costUsd > 0 && out.cand.costUsd <= out.base.costUsd * (1 - COST_DROP)) {
-    return { ...out, verdict: 'adopt', reasons: [`same passes, cost down ${pct(out.base.costUsd, out.cand.costUsd)} (threshold -${COST_DROP * 100}%)`] }
+  const cost = arm => sum(counted, arm, 'costUsd')
+  if (allPass && trials >= MIN_COST_TRIALS && cost('base') > 0 && cost('cand') <= cost('base') * (1 - COST_DROP)) {
+    return { ...out, verdict: 'adopt', reasons: [`same passes, cost down ${pct(cost('base'), cost('cand'))} (threshold -${COST_DROP * 100}%)`] }
   }
   return { ...out, reasons: ['no reproducible pass change and cost within noise — unproven, not better'] }
 }
@@ -149,18 +153,32 @@ export function parseStream(stdout, harnessDir) {
   }
 }
 
-// Unix: the child leads its own process group (detached), so the group dies with it.
-// Windows: taskkill /T walks the tree, which only works while the root is alive.
+// Windows keeps the parent pid of an orphan, so the tree of an exited root is still findable.
+function windowsDescendants(pid) {
+  const out = execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'], { encoding: 'utf8', timeout: 30_000 })
+  const kids = new Map()
+  for (const [c, p] of out.split('\n').map(l => l.trim().split(' ').map(Number))) kids.set(p, [...(kids.get(p) || []), c])
+  const found = [], queue = [pid]
+  while (queue.length) for (const c of kids.get(queue.shift()) || []) if (c && !found.includes(c)) { found.push(c); queue.push(c) }
+  return found
+}
+
+// Kills whatever the run started. Unix: the child leads its own process group (detached).
+// Windows: taskkill /T on a live root; after the root exited, its orphaned descendants.
 function killTree(child, exited = false) {
-  if (process.platform !== 'win32') { try { process.kill(-child.pid, 'SIGKILL') } catch { /* gone */ } }
-  else if (!exited) { try { execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' }) } catch { /* gone */ } }
+  try {
+    if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
+    else for (const pid of exited ? windowsDescendants(child.pid) : [child.pid]) {
+      try { execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' }) } catch { /* gone */ }
+    }
+  } catch { /* nothing left to kill */ }
 }
 
 // Isolated from the user's own setup: no user/local settings (so no installed plugins),
 // no MCP servers, no auto-memory, the user's global CLAUDE.md excluded. Skills in the
-// user's skill folder still load (no flag drops them without dropping --plugin-dir too);
-// both arms see the same ones. --add-dir lets skills read $FORGE_HOME; the baseline is a
-// throwaway worktree and the candidate a copy, so an edit there never reaches the repo.
+// user's own skill folder are not filtered (--safe-mode would drop --plugin-dir too); both
+// arms see the same ones. --add-dir lets skills read $FORGE_HOME (a throwaway worktree or
+// copy); the agent's shell is not confined, so a case's allowedTools are reviewed like code.
 export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
   const home = homedir().replace(/\\/g, '/')
   const settings = { autoMemoryEnabled: false, claudeMdExcludes: [`${home}/.claude/CLAUDE.md`, `${home}/.claude/rules/**`, '**/CLAUDE.md'] }
@@ -171,7 +189,7 @@ export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
     ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]
 }
 
-export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
+export async function runCase(c, { claude, model, harnessDir, timeoutMs, reap = true }) {
   const ws = mkdtempSync(join(tmpdir(), 'forge-bench-'))
   try {
     for (const [p, content] of Object.entries(c.files || {})) {
@@ -188,9 +206,10 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
       child.stderr.on('data', d => { err += d })
       const timer = setTimeout(() => { killTree(child); fail(new Error(`timed out after ${timeoutMs / 1000}s`)) }, timeoutMs)
       child.on('error', e => { clearTimeout(timer); fail(e) })
+      // On exit, not close: a leftover holding the pipes would delay close until it dies.
+      if (reap) child.on('exit', () => killTree(child, true))
       child.on('close', code => {
         clearTimeout(timer)
-        killTree(child, true) // whatever the agent left running
         if (code !== 0 && !out.includes('"type":"result"')) fail(new Error(`claude exited ${code}: ${err.slice(0, 200)}`))
         else done(out)
       })
@@ -201,7 +220,7 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
   } catch (e) {
     return { pass: false, error: String(e.message || e).slice(0, 300), costUsd: 0, tokens: 0, ms: 0 }
   } finally {
-    rmSync(ws, { recursive: true, force: true, maxRetries: 3 })
+    try { rmSync(ws, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir; never fails a run */ }
   }
 }
 
@@ -234,8 +253,10 @@ export function guardErrors(root, base) {
     if (changedSince(root, ref, HOLDOUT_DIR).length) errs.push(`candidate modifies the holdout (${HOLDOUT_DIR}) vs ${ref.slice(0, 10)}`)
     if (changedSince(root, ref, BENCH_SCRIPT).length) errs.push(`candidate modifies ${BENCH_SCRIPT} vs ${ref.slice(0, 10)} — review bench changes by hand, never bench them`)
   }
-  const devEdits = lines(git(root, 'diff', '--name-status', base, '--', DEV_DIR)).filter(l => !l.startsWith('A'))
-  if (devEdits.length) errs.push(`candidate modifies an existing dev case: ${devEdits.join(', ')}`)
+  for (const ref of new Set([base, ...anchorRefs(root, base)])) { // only additions allowed
+    const devEdits = lines(git(root, 'diff', '--name-status', ref, '--', DEV_DIR)).filter(l => !l.startsWith('A'))
+    if (devEdits.length) errs.push(`candidate modifies an existing dev case vs ${ref.slice(0, 10)}: ${devEdits.join(', ')}`)
+  }
   if (!changedSince(root, base, '.', ':(exclude)evals').length) errs.push(`no harness change outside evals/ vs ${base} — nothing to bench`)
   return [...new Set(errs)]
 }
@@ -260,7 +281,7 @@ function loadAllCases(root, baseDir, holdoutDir) {
     ...(holdoutDir ? loadCases(holdoutDir, { holdout: true }) : [])]
 }
 
-export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log } = {}) {
+export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log, reap = true } = {}) {
   if (!Number.isInteger(trials) || trials < 1) return { verdict: 'error', reasons: [`--trials must be a whole number >= 1, got ${trials}`] }
   const guard = guardErrors(root, base)
   if (guard.length) return { verdict: 'error', reasons: guard }
@@ -277,7 +298,7 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
     try { cases = loadAllCases(root, baseDir, holdoutDir) } catch (e) { return { verdict: 'error', reasons: [String(e.message)] } }
     // The benched agents can read their harness dir: the cases must not be in it.
     for (const dir of [baseDir, candDir]) rmSync(join(dir, 'evals', 'bench'), { recursive: true, force: true })
-    const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs })
+    const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs, reap })
     const rows = []
     for (const c of cases) {
       const row = { id: c.id, holdout: c.holdout, base: [], cand: [] }
@@ -300,7 +321,7 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
     return outcome
   } finally {
     try { git(root, 'worktree', 'remove', '--force', baseDir) } catch { /* removed below */ }
-    rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
+    try { rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir; never fails the bench */ }
     try { git(root, 'worktree', 'prune') } catch { /* best effort */ }
   }
 }

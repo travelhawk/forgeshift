@@ -66,7 +66,7 @@ node evals/bench.mjs --base HEAD --log "status: never recreate PROGRESS.md"   # 
 |---|---|
 | `error` | a run failed, timed out or loaded a foreign plugin; a `run` check could not start; a case is invalid; no holdout case; bad `--trials`; nothing outside `evals/` changed; the candidate edits the holdout, an existing dev case or `evals/bench.mjs` |
 | `reject` | a case passes less often on the candidate, and a re-run of both arms shows the same direction |
-| `adopt` | no case passes less often over all runs (re-runs included), and either more passes (re-run confirmed) or, with every candidate run passing and `--trials` >= 3 (`MIN_COST_TRIALS`), total cost at least 20% lower (`COST_DROP`; one run on identical input measured -38%) |
+| `adopt` | no case passes less often over all runs (re-runs included), and either more passes (re-run confirmed) or, with `--trials` >= 3 (`MIN_COST_TRIALS`) and every candidate run passing, total cost at least 20% lower (`COST_DROP`; one run on identical input measured -38%). Dev cases the baseline fails in every run are left out of the cost rule; the holdout never is |
 | `unproven` | everything else. No change is not better |
 
 Default 1 trial per arm (`--trials N`); a case whose pass count differs gets one re-run of both
@@ -84,7 +84,7 @@ shipped cases against good and bad sample output).
 **No self-grading.** Existing dev cases and the holdout load from the baseline ref; only new dev
 cases come from the candidate. The candidate may not edit the holdout or `evals/bench.mjs` vs
 the baseline or vs the merge-base with main (a ref without the bench has nothing to protect
-yet), nor edit or delete an existing dev case. `evals/bench/` is removed from both harness
+yet), nor edit or delete an existing dev case vs either ref; only additions pass. `evals/bench/` is removed from both harness
 copies before any agent runs.
 
 - `evals/bench/dev/` — the retro reads and adds these, one per cited friction. Public repo:
@@ -95,8 +95,11 @@ copies before any agent runs.
 
 **Isolation:** `--setting-sources project` (no user settings, so no installed plugins),
 `--strict-mcp-config`, auto-memory off, the user's global `CLAUDE.md` excluded; the init event
-is checked and a foreign plugin fails the run. Skills in the user's own skill folder still load
-in both arms. A run's whole process tree is killed when it ends or times out. Claude Code only:
+is checked and a foreign plugin fails the run. Skills in the user's own skill folder are not filtered
+(`--safe-mode` would drop `--plugin-dir` too); both arms see the same ones. The agent's shell is
+not sandboxed: `allowedTools` in a case is reviewed like code. When a run ends or times out,
+its processes are killed: the process group on Unix, the process tree (orphans found by parent
+pid, ~2 s per run) on Windows; cleanup errors never fail the bench. Claude Code only:
 Codex and OpenCode installs carry no `evals/`, so a retro there reports bench-dependent changes
 as unproven.
 

@@ -49,10 +49,21 @@ suite('bench gate: decide()', () => {
     assert.equal(decide(same(MIN_COST_TRIALS, 0.1)).verdict, 'unproven', 'no change is not better')
     assert.equal(decide(same(MIN_COST_TRIALS, 0.1 * (1 - COST_DROP / 2))).verdict, 'unproven', 'half the threshold is noise')
     assert.equal(decide(same(1, cheap)).verdict, 'unproven', 'one trial cannot prove a cost drop')
-    assert.equal(decide(same(MIN_COST_TRIALS, cheap, false)).verdict, 'unproven', 'cheaper failing is not better')
+    const flaky = [kase('a', [r(true), r(false), r(false)], [r(false, cheap), r(true, cheap), r(false, cheap)]), hold(times(3, () => r(true)), times(3, () => r(true, cheap)))]
+    assert.equal(decide(flaky).verdict, 'unproven', 'a candidate failing a case the baseline can pass is not cheaper-better')
     const o = decide(same(MIN_COST_TRIALS, cheap))
     assert.equal(o.verdict, 'adopt')
     assert.match(o.reasons[0], /cost down/)
+  })
+
+  test('a cost change can be adopted while a dev case still fails on both sides', () => {
+    const n = MIN_COST_TRIALS, cheap = 0.05
+    const openFriction = kase('open', times(n, () => r(false)), times(n, () => r(false, 0.5)))
+    const passing = kase('a', times(n, () => r(true)), times(n, () => r(true, cheap)))
+    const o = decide([openFriction, passing, hold(times(n, () => r(true)), times(n, () => r(true, cheap)))])
+    assert.equal(o.verdict, 'adopt', 'the always-failing case neither blocks nor pads the cost comparison')
+    const holdFails = decide([passing, hold(times(n, () => r(false)), times(n, () => r(false, cheap)))])
+    assert.equal(holdFails.verdict, 'unproven', 'every holdout run must still pass')
   })
 
   test('totals include the re-runs that were paid for', () => {
@@ -133,6 +144,11 @@ const plugins = [{ name: 'forge', path: dir }, { name: 'x', path: 'builtin' }]
 if (process.env.STUB_FOREIGN) plugins.push({ name: 'mine', path: process.env.STUB_FOREIGN })
 const leak = existsSync(join(dir, 'evals', 'bench'))
 const good = mode !== 'bad'
+if (process.env.STUB_LINGER) { // leaves a worker behind, sitting in the workspace
+  const { spawn } = await import('node:child_process')
+  const w = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', detached: process.platform === 'win32' }) // escapes Node's job object on Windows, like a real agent's worker
+  w.unref(); writeFileSync(process.env.STUB_LINGER, String(w.pid))
+}
 if (good) writeFileSync('out.txt', 'done')
 console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins }))
 console.log(JSON.stringify({ type: 'result', is_error: leak, result: leak ? 'cases visible to the agent' : good ? 'ALPHA done' : 'nope',
@@ -144,7 +160,8 @@ suite('bench runner: stubbed claude, real git', () => {
   const g = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, stdio: 'pipe' })
   const setMode = m => writeFileSync(join(repo, 'skills', 'demo', 'SKILL.md'), `# demo\nMODE ${m}\n`)
   const caseJson = (id, prompt) => JSON.stringify({ id, prompt, checks: [{ output: 'ALPHA' }, { file: 'out.txt', match: 'done' }] })
-  const run = (extra = {}) => bench({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000, ...extra })
+  // reap: false skips the per-run process-tree sweep (~2s on Windows) except where it is under test.
+  const run = (extra = {}) => bench({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000, reap: false, ...extra })
   // Runs fn with a file temporarily changed (or removed with content null), then restores it.
   const withFile = async (rel, content, fn) => {
     const f = join(repo, rel), orig = existsSync(f) ? readFileSync(f, 'utf8') : null
@@ -229,12 +246,36 @@ suite('bench runner: stubbed claude, real git', () => {
     assert.equal((await touched(() => run({ holdoutDir: join(repo, 'evals') }))).verdict, 'error', 'a private holdout inside the repo is refused')
   })
 
+  test('dev-case edits and deletes committed past the main merge-base are refused too', async () => {
+    const dev = 'evals/bench/dev/alpha.json'
+    for (const change of [() => writeFileSync(join(repo, dev), caseJson('alpha', 'committed easier')), () => rmSync(join(repo, dev))]) {
+      g('checkout', '-qb', 'cand')
+      try {
+        change(); g('add', '-A'); g('commit', '-qm', 'sneak')
+        const o = await touched(() => run({ base: 'HEAD' }))
+        assert.equal(o.verdict, 'error')
+        assert.match(o.reasons.join(' '), /modifies an existing dev case/)
+      } finally { g('checkout', '-q', 'main'); g('branch', '-qD', 'cand') }
+    }
+  })
+
   test('a private holdout dir outside the repo is loaded; case files never reach the agent', async () => {
     const priv = join(tmp, 'private-holdout'); mkdirSync(priv, { recursive: true })
     writeFileSync(join(priv, 'p.json'), caseJson('private-one', 'x'))
     const o = await touched(() => run({ holdoutDir: priv }))
     assert.equal(o.holdout.n, 2)
     assert.equal(o.verdict, 'unproven', 'the stub errors if evals/bench is visible in either harness')
+  })
+
+  test('a worker the agent leaves behind is killed and does not break the bench', async () => {
+    const pidFile = join(tmp, 'linger.pid')
+    process.env.STUB_LINGER = pidFile
+    try {
+      const o = await touched(() => run({ reap: true }))
+      assert.equal(o.verdict, 'unproven', o.reasons.join('; '))
+      const pid = Number(readFileSync(pidFile, 'utf8'))
+      assert.throws(() => process.kill(pid, 0), 'the leftover worker is gone')
+    } finally { delete process.env.STUB_LINGER }
   })
 
   test('a foreign plugin breaks isolation; bad --trials is refused', async () => {
