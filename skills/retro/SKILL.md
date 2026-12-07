@@ -102,8 +102,9 @@ Otherwise it is a marketplace-cache install with no repo: clone the `repository`
 `$FORGE_HOME/.claude-plugin/plugin.json` into the scratchpad; the clone is the checkout. `cd`
 into the checkout; paths below are relative to it.
 
-Read `evals/bench/DECISIONS.md` first: a change logged `reject` or `unproven` is not proposed
-again without new evidence.
+Read `evals/bench/DECISIONS.md` in the checkout and in `$FORGE_HOME` first (a cache install
+keeps its own copy): a change logged `reject` or `unproven` is not proposed again without new
+evidence.
 
 | Friction | Fix layer |
 |---|---|
@@ -129,7 +130,8 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
    single product in **that product's** `AGENTS.md`: would it still be true for a CLI tool in
    Rust? Grep the touched files for the product's name, framework, libraries and domain words.
    Keep the *number* that made the case.
-2. **Edit this ONE change** in the checkout, uncommitted. **Cut prose, never contracts**:
+2. **Edit this ONE change** in the checkout, starting from a clean tree (`git status --porcelain`
+   empty; otherwise stop and ask), and leave it uncommitted. **Cut prose, never contracts**:
    `tests/harness.test.mjs` pins exact phrases; a broken pin means restore the phrase, never
    relax the regex or delete the test (hard rule 1). A regex with a literal space does not
    match across a newline.
@@ -138,7 +140,9 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
    public: no product names, no secrets.
 4. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
    candidate that edits it; not reading it rests on you alone.
-5. **Bench**: `node evals/bench.mjs --base HEAD --log "<change>"`.
+5. **Bench** in the background, it takes minutes:
+   `node evals/bench.mjs --base HEAD --log "<change>"`; add `--trials 3` when the claim is
+   "cheaper" (cost needs three trials).
 6. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
    - `adopt` → commit change + case + log line, evidence and bench table in the message
      ("retro: allow pnpm create — kickoff prompted 3x during recipes build").
@@ -149,10 +153,12 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
 ## 6. Apply to this machine
 
 Checkout is `$FORGE_HOME`: the adopted commits are live. **A marketplace-cache install** gets
-only the adopted files copied from the clone into `$FORGE_HOME`; say plainly that the next
-plugin update overwrites them, which makes the §7 PR the only durable path. Rejected and
-unproven changes are never applied. Unverified items not in `DECISIONS.md` get one line each
-in the closing report so the next retro does not re-propose them.
+only the diff of each adopted commit, never whole files:
+`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`, plus a
+copy of `evals/bench/DECISIONS.md`. Say plainly that the next plugin update overwrites them,
+which makes the §7 PR the only durable path. Rejected and unproven changes are never applied.
+Unverified items not in `DECISIONS.md` get one line each in the closing report so the next
+retro does not re-propose them.
 
 ## 7. Propose upstream (ask — this is the swarm loop)
 
@@ -175,8 +181,9 @@ On yes:
 
 1. Resolve the upstream (`git remote get-url origin` in the checkout).
 2. **Base the branch on the remote, not on local state** — `git fetch origin`, then
-   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick the adopted commits
-   there. On a cache install the §4 clone is that tree.
+   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick every commit
+   this retro made (adopted changes, new cases, log lines). On a cache install the §4 clone is
+   that tree.
 3. `npm ci && npm test` green in the PR tree before pushing (hard rule 11) — this is also where
    the git-dependent tests finally run for real. Run `npm run eval:gate` too: upstream CI
    re-runs both, and a measured regression (quality down, cost past budget — `docs/EVALS.md`)

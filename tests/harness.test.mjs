@@ -780,6 +780,9 @@ suite('retro swarm loop', () => {
     assert.ok(src.indexOf('FORGE_HOME="') < src.indexOf('$FORGE_HOME/'), '$FORGE_HOME is defined before it is used')
     assert.match(src, /clone the `repository` URL/, 'a cache install benches in a clone, never in the cache')
     assert.match(src, /Rejected and\s+unproven changes are never applied/, 'only adopted changes reach this machine')
+    assert.match(src, /git status --porcelain`\s+empty/, 'the change starts from a clean tree, so the bench measures only it')
+    assert.match(src, /cherry-pick every commit\s+this retro made/, 'cases and log lines travel upstream with the change')
+    assert.match(src, /never whole files/, 'a cache install gets the diff, not overwritten files')
   })
 })
 
