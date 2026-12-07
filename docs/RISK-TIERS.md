@@ -42,7 +42,7 @@ surface gets an independent security read: in `/forge:build` as the finish revie
 (that review reads every line anyway), in `/forge:feature` as its own security pass. It only
 ever raises depth. Test depth and the security read depend on tier and diff,
 never on which lane built it. Where the general review sits does depend on the lane, because
-every PR gets one first:
+a `/forge:feature` or `/forge:build` PR gets one first:
 `/forge:feature` opens its own PR, so it runs a `forge-quench` review on the diff for every
 tier before that PR. `/forge:build` integrates first and opens one delivery PR, so its finish
 review covers every tier there, T1 paths first.

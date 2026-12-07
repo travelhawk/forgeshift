@@ -53,20 +53,21 @@ list several.
 ## 4. Verify — a fresh-context review before any PR
 
 Run the **full suite and the e2e suite here**, before integrating. Then, for **every tier**,
-one fresh-context review: `forge-quench` on `git diff --merge-base HEAD <branch>`, given the
-done-criteria. This lane opens its own PR, so its PR is never unreviewed.
+**commit on the feature branch** and run one fresh-context review: `forge-quench` on
+`git diff main...feature/<...>`, given the done-criteria. An empty diff is not a review. This
+lane opens its own PR, so its PR is never unreviewed.
 
 - **T1** — add one fresh-context pass (`forge-warden`) on the diff: security, plus the
-  done-criteria on their failure paths. Done only when it passes. A T1 change never skips it,
-  however small.
+  done-criteria on their failure paths. Done only when it passes: a T1 still failing after the fix
+  rounds is not ticked. A T1 change never skips it, however small.
 
 **The diff can raise the tier.** The tier came from the feature's description; the diff is
-the truth. Read `git diff --merge-base HEAD <branch>` and name any sensitive surface in it:
+the truth. Read `git diff main...feature/<...>` and name any sensitive surface in it:
 authn/authz, a tenant-scoped query, an external-input parser, token/secret handling, raw SQL
 or shell, output another program interprets. A named surface adds the T1 pass.
 Raises depth only, never lowers it.
 
-Fix CONFIRMED critical/high before the PR, re-running the suite and the reviewer that
+Fix CONFIRMED critical/high before the PR, committing each fix and re-running the suite and the reviewer that
 raised them; at most 2 fix rounds, then they go into the PR body as open. Medium/low: fix
 the cheap ones, list the rest in the PR body; the user is not asked to triage.
 
@@ -83,7 +84,8 @@ standards (`$FORGE_HOME/AGENTS.md` § Standards).
 - Leave the PR open: the merge into a protected branch is the user's call. On their word it
   squash-merges (`gh pr merge <n> --squash --delete-branch`).
 - **No remote:** offer `gh repo create --private --source .` once; declined → `git merge
-  --no-ff`, only after the step-4 review. Never an unreviewed fast-forward onto main.
+  --no-ff`, only after the step-4 review. Never an unreviewed fast-forward onto main. A
+  CONFIRMED critical/high still open → do not merge: leave the branch and report it.
 
 ## 6. Close
 

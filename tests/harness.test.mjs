@@ -242,6 +242,7 @@ suite('safety invariants', () => {
     const src = read('skills', 'feature', 'SKILL.md')
     const verify = src.slice(src.indexOf('## 4. Verify'), src.indexOf('## 5. Deliver'))
     assert.match(verify, /forge-quench/, 'step 4 runs forge-quench')
+    assert.match(verify, /git diff main\.\.\.feature/, 'reviews the committed branch, not an empty diff')
     assert.match(verify, /every tier/i, 'the review is not tier-gated')
     assert.match(verify, /forge-warden/, 'T1 and named surfaces keep the security pass')
     assert.match(verify, /2 fix rounds/, 'fix loop is bounded')
@@ -249,7 +250,7 @@ suite('safety invariants', () => {
     assert.match(src.slice(src.indexOf('## 5. Deliver')), /review result/i, 'PR body carries the review result')
     const tiers = read('docs', 'RISK-TIERS.md')
     assert.match(tiers, /`\/forge:feature`[^.]*forge-quench/, 'RISK-TIERS names the feature-lane review')
-    assert.doesNotMatch(tiers, /T2 and T3 are not\s+\*individually\* reviewed, but/, 'not individually reviewed is scoped to /forge:build')
+    assert.match(tiers, /In\s+`\/forge:build`\s+T2\s+and\s+T3\s+are\s+not\s+\*individually\*\s+reviewed/, 'not individually reviewed is scoped to /forge:build')
   })
 
   test('/forge keeps its hard stops (no force-push, no merging failed features)', () => {
@@ -665,7 +666,7 @@ suite('lane consistency + speed', () => {
     assert.match(fp, /sensitive_surfaces: after committing, read your own diff/, 'pipeline builder reads its diff for surfaces')
     for (const s of ['build', 'feature']) {
       const src = read('skills', s, 'SKILL.md')
-      assert.match(src, /git diff --merge-base HEAD/, `${s} lane re-checks the built diff`)
+      assert.match(src, s === 'build' ? /git diff --merge-base HEAD/ : /git diff main\.\.\.feature/, `${s} lane re-checks the built diff`)
       assert.match(src, /[Rr]aises depth only, never lowers it/, `${s} lane escalation is one-directional`)
     }
     assert.match(read('docs', 'RISK-TIERS.md'), /both lanes/i, 'RISK-TIERS states the re-check is lane-independent')
