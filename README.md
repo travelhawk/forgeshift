@@ -214,9 +214,13 @@ runnable test setup — then verifies the scaffold actually boots. Already have 
 there.
 
 Inherited code, or an agent built more than you followed? `/forge:understand` writes one
-HTML page for you: what the project does, diagrams of its parts and one flow, files in
-reading order, how to run it, where it is fragile. `/forge:understand since main~20` explains
-what changed, grouped by feature. Every claim names its file.
+HTML page for you, readable in five minutes: what the project does, a typed diagram of its
+parts with a drill-down per part, one flow, what leaves the machine and where keys live,
+files in reading order, how to run it, where it is fragile. Every box and arrow names a file
+and line that a script checks. `/forge:understand since main~20` explains what changed,
+grouped by feature and marked on the same diagram; an older page tells you how many commits
+it is behind. `/forge:understand share` also saves a snapshot without the fragile spots as
+`docs/overview.html`.
 
 **2. Build it.**
 
