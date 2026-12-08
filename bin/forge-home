@@ -3,7 +3,7 @@
 #
 # The plugin root is the directory that bundles the harness assets a skill reads
 # when the plugin runs from some other product's folder: templates/, docs/ (incl.
-# playbooks/ and RISK-TIERS.md), references/, workflows/, and the portable runner in bin/.
+# playbooks/ and RISK-TIERS.md), references/, workflows/, internal-workflows/, and the portable runner in bin/.
 #
 # Why this exists: plugin skills run with the *product* as the session cwd, not the
 # harness. Bare relative paths like `templates/SPEC.md` would resolve against the

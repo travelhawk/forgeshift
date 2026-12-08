@@ -15,7 +15,7 @@ Code and `bin/forge-run.mjs` everywhere else — `HOSTS.md`.
 | 0 | Main session, solo | Single-file edits, questions, anything with tight feedback | 1x |
 | 1 | One subagent (`agents/`) | A bounded task with a clean interface: "review this diff", "research X", "write the tests for Y" | ~1-2x |
 | 2 | Parallel subagents | 2-5 independent bounded tasks | n× but wall-clock ÷n |
-| 3 | Workflow (`workflows/`) | Deterministic multi-stage fan-out: review-verify chains, judge panels, batch feature builds | 5-30x |
+| 3 | Workflow (`workflows/`, `internal-workflows/`) | Deterministic multi-stage fan-out: review-verify chains, judge panels, batch feature builds | 5-30x |
 
 ## When workflows earn their cost
 

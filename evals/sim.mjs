@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { WORKFLOW_DIRS, workflowFile } from '../lib/workflow-paths.mjs'
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
@@ -18,6 +19,21 @@ export function loadSource(relPath, rev = null) {
     if (!relPath.startsWith('workflows/')) throw e
     return show(`.claude/${relPath}`)
   }
+}
+
+// A workflow by name, wherever it lived at that revision: workflows/ or internal-workflows/
+// (feature-pipeline and release-gate moved there in 0.15), or .claude/workflows/ before
+// 2026-09-19. At HEAD a name found nowhere throws, so the gate still fails closed on it.
+export function loadWorkflow(name, rev = null) {
+  if (!rev) {
+    const f = workflowFile(ROOT, name)
+    if (!f) throw new Error(`no such workflow: ${name}`)
+    return readFileSync(f, 'utf8')
+  }
+  for (const d of WORKFLOW_DIRS) {
+    try { return loadSource(`${d}/${name}.js`, rev) } catch { /* next */ }
+  }
+  throw new Error(`workflow ${name} absent at ${rev}`)
 }
 
 // Run a workflow script body with the API stubbed. responder(prompt, opts) is

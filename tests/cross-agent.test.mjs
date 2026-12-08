@@ -12,13 +12,16 @@ import { HOSTS, TIERS, tierOf, callingHost, pickHost, resolveModel, unmappedTier
 import { extractJson, validate, runWorkflow, makeHostAgent, liveAgents } from '../lib/runtime.mjs'
 import { renderSkill, renderCodexAgent, renderOpencodeAgent, renderOpencodeCommand, portableBody, splitFrontmatter } from '../lib/render.mjs'
 import { ARGS_GUARD } from '../lib/workflow-preamble.mjs'
+import { WORKFLOW_DIRS } from '../lib/workflow-paths.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
 const p = (...s) => join(root, ...s)
 const read = (...s) => readFileSync(p(...s), 'utf8')
 const skills = readdirSync(p('skills')).filter(n => existsSync(p('skills', n, 'SKILL.md')))
 const agents = readdirSync(p('agents')).filter(f => /^forge-.*\.md$/.test(f))
-const workflows = readdirSync(p('workflows')).filter(f => f.endsWith('.js'))
+const wfDirOf = {}
+for (const d of WORKFLOW_DIRS) for (const f of readdirSync(p(d)).filter(f => f.endsWith('.js'))) wfDirOf[f] = d
+const workflows = Object.keys(wfDirOf)
 
 describe('layout — one canonical source, no host lock-in', () => {
   test('skills, agents and workflows live at the repo root, not under .claude/', () => {
@@ -41,9 +44,8 @@ describe('layout — one canonical source, no host lock-in', () => {
   })
 
   test('every workflow launcher names the portable runner next to the Claude tool', () => {
-    // feature-pipeline and release-gate have no launcher of their own: build and ship drive them.
-    const driven = ['feature-pipeline', 'release-gate']
-    for (const wf of workflows.map(f => f.replace(/\.js$/, '')).filter(w => !driven.includes(w))) {
+    // internal-workflows/ has no launcher of its own: build and ship drive those.
+    for (const wf of workflows.filter(f => wfDirOf[f] === 'workflows').map(f => f.replace(/\.js$/, ''))) {
       const src = read('skills', wf, 'SKILL.md')
       assert.match(src, new RegExp(`bin/forge-run\\.mjs" ${wf} --args-file`), `${wf} launcher gives the runner command`)
     }
@@ -79,7 +81,7 @@ describe('hosts — tiers, detection, model resolution', () => {
       assert.ok(['inherit', 'opus', 'sonnet', 'haiku'].includes(fm.model), `${f}: model "${fm.model}" is a tier alias`)
     }
     for (const w of workflows) {
-      for (const m of read('workflows', w).matchAll(/model: '([^']+)'/g)) {
+      for (const m of read(wfDirOf[w], w).matchAll(/model: '([^']+)'/g)) {
         assert.ok(['opus', 'sonnet', 'haiku'].includes(m[1]), `${w}: model '${m[1]}' is a tier alias`)
       }
     }
@@ -229,7 +231,7 @@ describe('runtime — the workflow surface off Claude', () => {
     // A keyword the portable validator ignores would be enforced on Claude and not elsewhere.
     const UNSUPPORTED = ['oneOf', 'anyOf', 'allOf', 'pattern', 'minimum', 'maximum', 'minItems', 'maxItems', 'minLength', 'maxLength', 'const', '$ref', 'format']
     for (const w of workflows) {
-      const src = read('workflows', w)
+      const src = read(wfDirOf[w], w)
       for (const k of UNSUPPORTED) assert.doesNotMatch(src, new RegExp(`\\b${k.replace('$', '\\$')}:\\s`), `${w}: schema keyword ${k} is not portable`)
     }
   })
@@ -268,7 +270,7 @@ describe('runtime — the workflow surface off Claude', () => {
 
   test('a real workflow fails closed when no agent reports', async () => {
     for (const w of workflows) {
-      const { result } = await runWorkflow(read('workflows', w), {
+      const { result } = await runWorkflow(read(wfDirOf[w], w), {
         args: { dir: '/nowhere', features: ['x'], brief: 'b', context: 'c' }, agentFn: async () => { throw new Error('host down') },
       })
       assert.ok(result && result.error, `${w}: a dead host yields an error result, not a pass`)
@@ -584,6 +586,10 @@ describe('forge-run — the portable entry point', () => {
       const missing = forgeRun(dir, ['definitely-not-a-workflow', '--dir', dir])
       assert.equal(missing.code, 2)
       assert.match(missing.out, /no such workflow/)
+      // A lane-driven workflow sits in internal-workflows/ and still resolves by name.
+      const moved = forgeRun(dir, ['release-gate', '--dir', dir])
+      assert.doesNotMatch(moved.out, /no such workflow/, 'release-gate resolves from internal-workflows/')
+      assert.match(moved.out, /NO-SHIP/, 'and runs: the stub host reports nothing, so the gate fails closed')
     } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 

@@ -162,7 +162,8 @@ body. Never an issue for an implementation step.
 
 **Workflows do NOT follow your shell `cd`** — always pass `args: {dir: "<absolute product
 path>"}`. **Invoke by `scriptPath`, not `name`**: `Workflow({scriptPath:
-"$FORGE_HOME/workflows/<wf>.js", args: {dir, ...}})` — name resolution can fail the
+"$FORGE_HOME/workflows/<wf>.js", args: {dir, ...}})` (`internal-workflows/` for
+`feature-pipeline` and `release-gate`, which have no command of their own) — name resolution can fail the
 permission check on CRLF and can corrupt args. No Workflow tool on your host? Same script:
 `node "$FORGE_HOME/bin/forge-run.mjs" <wf> --args-file <json>`. If args arrive mangled, `feature-pipeline` and
 `decision-panel` fall back to an input file in the product root; write it before invoking,

@@ -252,7 +252,7 @@ and when it pauses for you.
 | Operating manual | `AGENTS.md` | The rules every command runs under (`CLAUDE.md` is a one-line `@AGENTS.md` stub) |
 | Specialists | `agents/forge-*.md` | blueprint/quench/temper — planner/reviewer/debugger (session model); hammer/proof/warden — implementer/tester/security (Opus); prospector/etcher — scout/scribe (Sonnet) |
 | Lifecycle skills | `skills/` | `/forge:kickoff` `/forge:adopt` `/forge:next` `/forge:feature` `/forge:build` `/forge:fix` `/forge:harden` `/forge:ship` `/forge:status` `/forge:retro` `/forge:understand` |
-| Orchestration | `workflows/` | `/forge:decision-panel` `/forge:deep-review`; `feature-pipeline` (run by `/forge:build`) `release-gate` (run by `/forge:ship`) |
+| Orchestration | `workflows/` · `internal-workflows/` | `/forge:decision-panel` `/forge:deep-review` · `feature-pipeline` (run by `/forge:build`) `release-gate` (run by `/forge:ship`), kept out of the command menu |
 | Playbooks | `docs/playbooks/` | Verified 2026-07 default stacks per product type |
 | Templates | `templates/` | SPEC, FEATURE, ADR, PROGRESS, release checklist, project AGENTS.md |
 | Method docs | `docs/` | COMMANDS (guide + diagram), LIFECYCLE, ORCHESTRATION, MODEL-ROUTING, HOSTS |

@@ -96,7 +96,7 @@ commits and PRs, run checks, review and fix its own work, and prepare deploy art
 
 A one-way door found mid-run stops the run and batches the question. No approval for phase transitions,
 status, or reversible technical choices; those are decided and logged. How each
-stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/<name>.js`).
+stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/` or `internal-workflows/<name>.js`).
 Validation depth per feature: `RISK-TIERS.md`.
 
 | Gate | What blocks |

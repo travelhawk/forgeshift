@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARGS_GUARD } from '../lib/workflow-preamble.mjs'
+import { WORKFLOW_DIRS, workflowFile } from '../lib/workflow-paths.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const p = (...s) => join(ROOT, ...s)
@@ -23,10 +24,11 @@ const stripJsonc = (s) =>
   s.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : ''))
 
 // --- inventory -------------------------------------------------------------
-const workflowDir = p('workflows')
 const skillDir = p('skills')
 const agentDir = p('agents')
-const workflows = readdirSync(workflowDir).filter(f => f.endsWith('.js'))
+// Workflows with a command of their own sit in workflows/, lane-driven ones in internal-workflows/.
+const workflows = WORKFLOW_DIRS.flatMap(d => readdirSync(p(d)).filter(f => f.endsWith('.js')))
+const wfPath = f => workflowFile(ROOT, basename(f, '.js'))
 const skills = readdirSync(skillDir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
 const agents = readdirSync(agentDir).filter(f => f.endsWith('.md'))
 const agentNames = new Set(agents.map(f => basename(f, '.md')))
@@ -45,7 +47,7 @@ function frontmatter(src) {
 // --- workflows ---------------------------------------------------------------
 suite('workflows', () => {
   for (const f of workflows) {
-    const src = readFileSync(join(workflowDir, f), 'utf8')
+    const src = readFileSync(wfPath(f), 'utf8')
 
     test(`${f}: valid syntax in the workflow runtime shape (async body, no import/export)`, () => {
       // The runtime wraps the script in an async context where top-level
@@ -105,7 +107,7 @@ suite('workflows', () => {
     }
     try {
       cpSync(p('workflows'), wfDir, { recursive: true })
-      const target = join(wfDir, workflows[0])
+      const target = join(wfDir, readdirSync(wfDir)[0])
       writeFileSync(target, readFileSync(target, 'utf8').replace('let a = args', 'let a = args // hand edit'))
       const drift = sync('--check')
       assert.equal(drift.code, 1, 'a hand-edited copy fails the check')
@@ -171,7 +173,7 @@ suite('cross-references', () => {
     const sources = [
       ['AGENTS.md', claudeMd],
       ...skills.map(s => [`skills/${s}`, read('skills', s, 'SKILL.md')]),
-      ...workflows.map(w => [`workflows/${w}`, readFileSync(join(workflowDir, w), 'utf8')]),
+      ...workflows.map(w => [w, readFileSync(wfPath(w), 'utf8')]),
       ...readdirSync(p('docs')).filter(f => f.endsWith('.md')).map(f => [`docs/${f}`, read('docs', f)]),
     ]
     for (const [name, src] of sources) {
@@ -268,7 +270,7 @@ suite('safety invariants', () => {
   })
 
   test('risk tiers wired: T1/T2/T3 handled by feature-pipeline, doc exists', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     for (const t of ['T1', 'T2', 'T3']) assert.ok(src.includes(`'${t}'`), `${t} literal handled`)
     assert.ok(existsSync(p('docs', 'RISK-TIERS.md')))
   })
@@ -280,7 +282,7 @@ suite('safety invariants', () => {
   })
 
   test('feature-pipeline fails closed on T1 security silence', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /security pass agent failed/, 'missing security pass sinks the feature')
   })
 
@@ -304,14 +306,14 @@ suite('safety invariants', () => {
 // --- cost-optimization invariants (each optimization locks its shape here) ---
 suite('cost optimizations', () => {
   test('decision-panel defaults to the lean panel (3 designers, judge+synthesizer combined)', () => {
-    const src = readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8')
+    const src = readFileSync(wfPath('decision-panel.js'), 'utf8')
     assert.match(src, /a\.panel === 'wide'/, 'wide panel is explicit opt-in')
     assert.match(src, /wide \? ANGLES : ANGLES\.filter/, 'lean drops a designer')
     assert.match(src, /label: 'judge\+synthesize'/, 'lean judge also synthesizes (one agent, two tasks)')
   })
 
   test('feature-pipeline: one builder per feature plans inline — no plan, preflight or verify agent', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /plan inline, match what is there/, 'the builder plans inline')
     assert.doesNotMatch(src, /label: `(plan|verify|smoke):/, 'no plan or per-feature verify stage')
     assert.doesNotMatch(src, /preflight:target/, 'no preflight agent: the builder checks the target itself')
@@ -338,7 +340,7 @@ suite('cost optimizations', () => {
   })
 
   test('deep-review: 3 merged lenses, batch refuter for medium/low, fail-closed', () => {
-    const src = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const src = readFileSync(wfPath('deep-review.js'), 'utf8')
     const lenses = [...src.matchAll(/\{ key: '([a-z-]+)', prompt:/g)].map(m => m[1])
     assert.deepEqual(lenses, ['bugs', 'boundaries', 'craft'], 'exactly 3 merged review lenses')
     assert.match(src, /label: 'verify:batch'/, 'medium/low findings refuted in one batch agent')
@@ -346,7 +348,7 @@ suite('cost optimizations', () => {
   })
 
   test('release-gate: 6 gates run by 3 agents, fail-closed on missing gates', () => {
-    const src = readFileSync(join(workflowDir, 'release-gate.js'), 'utf8')
+    const src = readFileSync(wfPath('release-gate.js'), 'utf8')
     assert.match(src, /label: 'gate:static\+docs'/, 'hygiene gates share one agent')
     assert.match(src, /label: 'gate:tests\+build\+runtime'/, 'execute gates share one runner')
     assert.match(src, /gate agent failed to report/, 'missing gate is a blocker')
@@ -354,12 +356,12 @@ suite('cost optimizations', () => {
   })
 
   test('subagents are scope-boxed — bounded reads, no wholesale spec/memory crawls', () => {
-    const dr = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const dr = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(dr, /CONTEXT BUDGET/, 'review lenses carry an explicit context budget')
-    const dp = readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8')
+    const dp = readFileSync(wfPath('decision-panel.js'), 'utf8')
     assert.match(dp, /SCOPE-BOXED/, 'designers get bounded exploration')
     assert.ok(!/Explore the target repository if you need ground truth/.test(dp), 'unbounded judge exploration removed')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /do NOT re-open the full spec/i, 'builders live off the brief')
     assert.match(read('AGENTS.md'), /Scope-box every subagent/, 'delegation rule present')
     assert.match(read('docs', 'ORCHESTRATION.md'), /Scope-box the context/, 'orchestration contract rule present')
@@ -369,13 +371,13 @@ suite('cost optimizations', () => {
     assert.match(read('AGENTS.md'), /Tests are load-bearing — and budgeted/, 'hard rule 1 carries the budget')
     assert.match(read('AGENTS.md'), /never a unit\s+test per function/, 'anti-padding clause in hard rules')
     assert.match(read('agents', 'forge-hammer.md'), /Tests first, tests budgeted/, 'hammer has the budget')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /not a unit test per function/, 'plan schema bounds the test plan')
   })
 
   test('workflow agents cd standalone — chained cd trips permission prompts', () => {
     for (const wf of ['deep-review', 'decision-panel', 'feature-pipeline', 'release-gate']) {
-      const src = readFileSync(join(workflowDir, `${wf}.js`), 'utf8')
+      const src = readFileSync(wfPath(`${wf}.js`), 'utf8')
       assert.match(src, /standalone cd into it/, `${wf}: AT preamble mandates a standalone cd`)
       assert.ok(!/cd there at the start of/.test(src), `${wf}: per-command cd instruction removed`)
     }
@@ -392,7 +394,7 @@ suite('cost optimizations', () => {
   test('deterministic plumbing lives in scripts, not in agent prompts', () => {
     assert.ok(existsSync(p('scripts', 'forge-worktree.sh')), 'forge-worktree.sh extracted')
     assert.ok(existsSync(p('scripts', 'forge-pr.sh')), 'forge-pr.sh extracted')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /forge-worktree\.sh/, 'build/verify agents call the worktree script')
     assert.match(fp, /const SCRIPTS = forgeHomeArg/, 'the script path comes from forge_home; inline git is the fallback')
     // The workflow's WT branch must invoke the SAME subcommands the script defines — a typo
@@ -424,7 +426,7 @@ suite('boundary-audit optimizations', () => {
   // preflight. Each workflow's first agents carry the check and a refusal path.
   test('no workflow runs a preflight agent; every one carries the shared target check', () => {
     for (const f of workflows) {
-      const src = readFileSync(join(workflowDir, f), 'utf8')
+      const src = readFileSync(wfPath(f), 'utf8')
       assert.doesNotMatch(src, /preflight:target/, `${f}: no preflight agent`)
       assert.match(src, /TARGET_CHECK/, `${f}: its agents check the target first`)
       assert.match(src, /Refusing to (run against|review|gate)/, `${f}: a refused target is a run-level error`)
@@ -435,18 +437,18 @@ suite('boundary-audit optimizations', () => {
 
   // P1: T1/T2 builds pin the build tier instead of riding a top-tier session.
   test('feature-pipeline pins Opus for T1/T2 builds; RISK-TIERS points at the code', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /t === 'T3' \? \{ model: 'sonnet', effort: 'medium' \} : \{ model: 'opus', effort: t === 'T1' \? 'high' : 'medium' \}/,
       'T3 → sonnet, T1/T2 → opus (pinned, not inherit); effort on the build model\'s own scale')
     const tiers = read('docs', 'RISK-TIERS.md')
-    assert.match(tiers, /workflows\/feature-pipeline\.js/, 'RISK-TIERS names the code that owns per-tier stages')
+    assert.match(tiers, /`internal-workflows\/feature-pipeline\.js`/,'RISK-TIERS names the code that owns per-tier stages')
     // The code owns models and efforts; a doc that restates them drifts (it did: "six-dimension").
     assert.doesNotMatch(tiers, /\b(Opus|Sonnet|Haiku|effort)\b/, 'RISK-TIERS does not restate pins')
   })
 
   // P7: PR title/body schema guides toward reviewable, value-named PRs.
   test('feature-pipeline PR schema names the user-visible value and a How-to-review section', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /USER-VISIBLE VALUE/, 'pr_title guidance names the value, not the task id')
     assert.match(src, /How to review/, 'pr_body carries a How-to-review section')
   })
@@ -461,7 +463,7 @@ suite('boundary-audit optimizations', () => {
   // Bug #1: a known-red baseline reaches every verifier as a first-class field, not via
   // the distillable `context` — else a pre-existing failure is scored as a regression.
   test('feature-pipeline threads a known-red baseline to builders/verifiers', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /knownRedNote/, 'known-red preamble is defined and appended to prompts')
     assert.match(src, /BASELINE \(KNOWN-RED\)/, 'baseline note is surfaced to the agents')
     assert.match(src, /known_failures/, 'known_failures is a first-class arg, not buried in context')
@@ -471,7 +473,7 @@ suite('boundary-audit optimizations', () => {
   // Bug #2: crit/high findings are the highest-stakes filter — they stand unless disproven,
   // and a refuted ship-blocker is surfaced with reasoning, never reduced to a bare count.
   test('deep-review: crit/high stand unless disproven; refuted blockers surfaced with reasoning', () => {
-    const src = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const src = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(src, /refuted=true ONLY when/, 'crit/high refuter does not default to refuted')
     assert.match(src, /it STANDS/, 'unprovable crit/high scenario stands')
     assert.match(src, /rejectedBlockers/, 'refuted crit/high returned with reasoning')
@@ -527,15 +529,28 @@ suite('plugin packaging', () => {
   })
 
   test('each workflow is fired by a skill by $FORGE_HOME scriptPath', () => {
-    // Codex and OpenCode never see workflows/*.js as commands (Claude Code 2.1.337 lists them),
-    // so a skill keeps each workflow reachable: its own launcher, or the lane that drives it.
+    // Codex and OpenCode never see workflow files as commands, so a skill keeps each one
+    // reachable: its own launcher, or the lane that drives it — by the folder it really sits in.
     for (const [wf, skill] of [['deep-review', 'deep-review'], ['decision-panel', 'decision-panel'], ['feature-pipeline', 'build'], ['release-gate', 'ship']]) {
       assert.ok(skills.includes(skill), `${skill} skill exists`)
       const src = read('skills', skill, 'SKILL.md')
-      assert.match(src, new RegExp(`\\$FORGE_HOME/\\workflows/(${wf}|<name>)\\.js`),
-        `${skill} builds the ${wf} scriptPath from $FORGE_HOME`)
+      const dir = basename(join(wfPath(wf), '..'))
+      assert.ok(src.includes(`$FORGE_HOME/${dir}/${wf}.js`), `${skill} builds the ${wf} scriptPath from $FORGE_HOME/${dir}`)
       assert.match(src, new RegExp('`' + wf + '` workflow'), `${skill} names the ${wf} workflow`)
     }
+  })
+
+  // Claude Code lists every plugin workflows/*.js as /forge:<name> (seen on 2.1.337), so the
+  // menu shows exactly the skills only while workflows/ holds launcher-backed scripts alone.
+  test('workflows/ holds only workflows with a launcher skill; lane-driven ones stay out of the menu', () => {
+    for (const f of readdirSync(p('workflows')).filter(f => f.endsWith('.js')))
+      assert.ok(skills.includes(basename(f, '.js')), `workflows/${f} has a skill of the same name`)
+    assert.deepEqual(readdirSync(p('internal-workflows')).sort(), ['feature-pipeline.js', 'release-gate.js'])
+    for (const f of readdirSync(p('internal-workflows')))
+      assert.ok(!skills.includes(basename(f, '.js')), `internal-workflows/${f} is not a command`)
+    assert.equal(new Set(workflows).size, workflows.length, 'no workflow name in both folders')
+    for (const d of WORKFLOW_DIRS) // a CRLF checkout breaks the verbatim args-guard check
+      assert.match(read('.gitattributes'), new RegExp(`^${d}/\\*\\.js text eol=lf$`, 'm'), `${d}/*.js pinned to LF`)
   })
 
   // 0.15: 17 skills -> 13. The removed commands live on as steps of other skills; no surface
@@ -555,7 +570,7 @@ suite('plugin packaging', () => {
 
   test('decision-panel says it decides and builds nothing', () => {
     assert.match(frontmatter(read('skills', 'decision-panel', 'SKILL.md')).description, /^Decides .*writes the design document; it builds nothing\./)
-    assert.match(readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8'), /name: 'decision-panel'[\s\S]*builds nothing/, 'the workflow meta says so too')
+    assert.match(readFileSync(wfPath('decision-panel.js'), 'utf8'), /name: 'decision-panel'[\s\S]*builds nothing/, 'the workflow meta says so too')
   })
 
   test('the backlog builder invokes as /forge:build (avoids the /forge:forge collision)', () => {
@@ -612,7 +627,7 @@ suite('plugin packaging', () => {
 // --- review improvements (2026-07-21) — each fix locks its shape here ----------
 suite('review improvements', () => {
   const build = () => read('skills', 'build', 'SKILL.md')
-  const fp = () => readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+  const fp = () => readFileSync(wfPath('feature-pipeline.js'), 'utf8')
 
   // #1 Flaky tests must not halt an unattended run — a NEW failure is re-run once and
   // only a reproducing failure stops the build; the isolation verifiers retry too.
@@ -683,7 +698,7 @@ suite('lane consistency + speed', () => {
   // The gate depth a feature gets depends on tier + diff, never on which lane built it:
   // the verifier checks the built diff for sensitive surfaces in the pipeline AND in the direct loop.
   test('the diff can raise the tier in BOTH lanes', () => {
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /sensitive_surfaces: after committing, read your own diff/, 'pipeline builder reads its diff for surfaces')
     for (const s of ['build', 'feature']) {
       const src = read('skills', s, 'SKILL.md')
@@ -704,7 +719,7 @@ suite('lane consistency + speed', () => {
   // deep-review keeps its seam-only mode for callers whose features were each reviewed. The
   // /forge:build finish is the first independent read of T2/T3 work, so it runs the full review.
   test('deep-review integration mode stays opt-in; the /forge:build finish runs the full review', () => {
-    const dr = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const dr = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(dr, /a\.mode === 'integration'/, 'integration mode is explicit opt-in, full review stays the default')
     assert.match(dr, /INTEGRATION_LENS/, 'a single integration lens replaces the 3-lens grind')
     assert.match(build(), /first independent read of every T2\/T3 feature/, 'the finish is where T2/T3 get reviewed')
@@ -719,7 +734,7 @@ suite('lane consistency + speed', () => {
     assert.match(build(), /A small run adds `depth: "quick"`/, 'small runs take the quick end review')
     assert.match(build(), /a Sonnet session is enough/, 'model follows run size')
     assert.match(build(), /test budget in the\s+project `AGENTS\.md`/, 'the merge gate checks the test budget')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /budget: at most 4 new test cases/, 'builders get a per-tier test budget')
     assert.match(fp, /Avoid fixed ports where the tool allows it/)
     assert.match(read('agents', 'forge-hammer.md'), /\*\*Avoid fixed ports where the tool allows it\.\*\*/)
@@ -808,7 +823,7 @@ suite('retro swarm loop', () => {
 // Live evaluation of plugin 0.2.3 (report: "ForgeShift Workflow Evals"). Each test pins
 // one repair so a later edit cannot quietly undo it.
 suite('2026-09-11 eval fixes', () => {
-  const wf = f => readFileSync(join(workflowDir, f + '.js'), 'utf8')
+  const wf = f => readFileSync(wfPath(f + '.js'), 'utf8')
 
   // deep-review listed one defect three times (three lenses, three anchors) and paid a
   // refuter per copy: a cheap root-cause cluster pass now precedes verification.
@@ -1211,7 +1226,7 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
 // alike, and stays put when the integration branch moves on.
 suite('builder diff base', () => {
   test('no builder instruction diffs against its own HEAD', () => {
-    for (const f of [['agents', 'forge-hammer.md'], ['skills', 'build', 'SKILL.md'], ['workflows', 'feature-pipeline.js']]) {
+    for (const f of [['agents', 'forge-hammer.md'], ['skills', 'build', 'SKILL.md'], ['internal-workflows', 'feature-pipeline.js']]) {
       assert.doesNotMatch(read(...f), /git diff --merge-base HEAD <(your )?branch>/, `${f.join('/')}: empty inside the builder's worktree`)
     }
     assert.match(read('agents', 'forge-hammer.md'), /git diff <base> <your branch>/, 'the hammer diffs against its base')

@@ -21,7 +21,8 @@ an independent check, real parallelism, or keeping your own context clear.
 
 - `cd` into the target product (ambiguous → ask; that is before the run, so it's allowed).
 - `FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`. Fire workflows by
-  absolute path `$FORGE_HOME/workflows/<name>.js` — Claude Code: the Workflow tool with that
+  absolute path: `$FORGE_HOME/internal-workflows/feature-pipeline.js`,
+  `$FORGE_HOME/workflows/deep-review.js` — Claude Code: the Workflow tool with that
   file as `scriptPath`; any other host: `node "$FORGE_HOME/bin/forge-run.mjs" <name>
   --args-file <json>`. Always pass the product as their `dir` arg — workflows do not follow
   the shell `cd`.
@@ -120,7 +121,7 @@ You are the orchestrator, and a capable builder yourself. Per wave, decide who b
   each in its own worktree), **protecting your context** (a feature that would read a lot of
   code you will not need again), or **an independent check** (below). Not for ceremony.
 
-The per-feature contract is the same either way (`$FORGE_HOME/workflows/feature-pipeline.js`
+The per-feature contract is the same either way (`$FORGE_HOME/internal-workflows/feature-pipeline.js`
 is the reference):
 
 - **One builder per feature, no separate plan.** It reads the code it touches, plans inline,

@@ -11,7 +11,7 @@ costs. The behaviour itself is in the files named below.
 |---|---|---|---|
 | **Skill** `skills/<name>/SKILL.md` | In your session; the agent follows the playbook and pauses at its gates | Yes | about one session |
 | **Agent** `agents/forge-*.md` | Delegated to by skills; own prompt, tools and model | No — sees only its brief | one turn each |
-| **Workflow** `workflows/<name>.js` | Outside the chat: Claude's Workflow tool, or `bin/forge-run.mjs` on any host | No | 5–30x |
+| **Workflow** `workflows/<name>.js` (lane-driven: `internal-workflows/`) | Outside the chat: Claude's Workflow tool, or `bin/forge-run.mjs` on any host | No | 5–30x |
 
 An agent's empty context is the point: `forge-quench` judges a diff without the builder's
 reasoning, so it does not share the builder's blind spots. A workflow decides in code which

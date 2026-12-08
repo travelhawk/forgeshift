@@ -94,5 +94,5 @@ as scaffolding for older models now costs quality:
 ## Where the pins live
 
 The pins are code; this page is the policy behind them. Subagents: `model:`/`effort:` in each
-`agents/*.md`. Workflows: per `agent()` call in `workflows/*.js`. Judgment stages omit `model:`
+`agents/*.md`. Workflows: per `agent()` call in `workflows/*.js` and `internal-workflows/*.js`. Judgment stages omit `model:`
 and inherit the session. `npm test` checks every simulated call against the four tier aliases.
