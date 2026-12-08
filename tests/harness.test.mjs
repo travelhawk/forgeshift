@@ -228,6 +228,13 @@ suite('cross-references', () => {
     assert.match(src, /--no-ext-diff --no-textconv/, 'git reads of the untrusted repo run no repo-configured programs')
     assert.match(page, /Content-Security-Policy" content="default-src 'none'[^"]*form-action 'none'; base-uri 'none'"/, 'the page loads nothing and submits nowhere')
     assert.doesNotMatch(page, /<script/i, 'diagrams are inline SVG; the page runs no script')
+    // Evidence is checked by script, the page remembers its commit, an old page offers `since`.
+    assert.match(src, /understand-page\.mjs" check <page>/, 'every box and arrow reference is checked before the page counts')
+    assert.match(src, /understand-page\.mjs" prev/, 'an earlier page is found by script, its commit never read by hand')
+    assert.match(src, /understand-page\.mjs" touched <page> <BASE>/, 'since maps changed files to components by script')
+    assert.match(page, /<template id="forge-understand-map">\{\{MAP\}\}<\/template>/, 'inert component map with the commit')
+    assert.match(page, /Grid: column c[\s\S]*Arrows:[\s\S]*Labels:/, 'repeatable layout rules ship in the template')
+    assert.match(src, /only on the user's explicit request[\s\S]*docs\/overview\.html[\s\S]*without section 8/, 'a shared copy is opt-in and leaves out fragile spots')
   })
 })
 
