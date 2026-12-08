@@ -1038,7 +1038,7 @@ suite('outcome-oriented workflow', () => {
     assert.match(r, /integration_branch/)
     // status is model-invocable, so the go-ahead to continue comes from the user's message.
     assert.match(r, /\*\*Only the user starts a resume\.\*\* Steps 1–4 below run only when the user's own message\s+asked for it/)
-    assert.match(r, /stop after the report and name\s+`\/forge:status resume` as \*\*Next →\*\*/)
+    assert.match(r, /marked unverified,\s+and name `\/forge:status resume` as \*\*Next →\*\*/)
     assert.match(r, /never merge them/, 'legacy per-feature PRs stay for the user to merge')
     assert.match(r, /No checkout, no run\.json rewrite, no worktree\s+removal\./, 'a model-started status stays read-only')
     assert.match(r, /they replace §1–3/, 'resume says which steps it replaces')
