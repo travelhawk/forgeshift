@@ -11,14 +11,15 @@
 # to live in the shell — PID + epoch-seconds + $RANDOM, unique across concurrent and
 # repeated runs, all digits/hyphens so it is a valid git ref and path component.
 #
-# Run it with cwd inside the target repo (any worktree of it) — new-build cuts from that
-# worktree's HEAD; worktrees are placed beside the repo's MAIN worktree, so the script's own on-disk location is irrelevant (it can
-# live in the harness while operating on a product under projects/). Machine-readable
+# Run it with cwd inside the target repo (any worktree of it), or give new-build the target
+# as [dir]: it cuts from that worktree's HEAD. Worktrees are placed beside the repo's MAIN
+# worktree, so the script's own on-disk location is irrelevant (it can live in the harness
+# while operating on a product under projects/). Machine-readable
 # KEY=VALUE lines go to stdout so a caller can `eval "$(forge-worktree.sh new-build 3)"`;
 # human diagnostics go to stderr.
 #
 # Usage:
-#   forge-worktree.sh new-build <index>              -> stdout: BRANCH=..  WORKTREE=..  BASE=..
+#   forge-worktree.sh new-build <index> [dir]        -> stdout: BRANCH=..  WORKTREE=..  BASE=..
 #   forge-worktree.sh new-detached <role> <index> <branch>  -> stdout: WORKTREE=..
 #   forge-worktree.sh clean <worktree-path>          -> stdout: CLEANED=..
 set -eu
@@ -33,6 +34,9 @@ root() {
 }
 
 suffix() { echo "$(date +%s)-$$-${RANDOM}"; }
+
+# An agent's cwd does not always persist, so new-build takes the target explicitly.
+if [ "$sub" = new-build ] && [ -n "${2:-}" ]; then cd "$2"; fi
 
 ROOT="$(root)"
 [ -n "$ROOT" ] || { echo "forge-worktree: not inside a git repository (cd into the target repo first)" >&2; exit 1; }
@@ -68,7 +72,7 @@ case "$sub" in
     echo "CLEANED=${wt}"
     ;;
   *)
-    echo "usage: forge-worktree.sh {new-build <index> | new-detached <role> <index> <branch> | clean <path>}" >&2
+    echo "usage: forge-worktree.sh {new-build <index> [dir] | new-detached <role> <index> <branch> | clean <path>}" >&2
     exit 2
     ;;
 esac

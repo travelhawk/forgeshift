@@ -110,7 +110,7 @@ const WT = SCRIPTS ? `bash "${SCRIPTS}/forge-worktree.sh"` : null
 
 const buildWorktree = i => WT
   ? `Create your ISOLATED worktree with one command from the target repo:\n` +
-    `  ${WT} new-build ${i + 1}\n` +
+    `  ${WT} new-build ${i + 1}${TARGET ? ` "${TARGET}"` : ''}\n` +
     `It prints BRANCH=<branch>, WORKTREE=<abs path> and BASE=<sha>. Do ALL work in that WORKTREE (install dependencies ` +
     `there if the project needs them) and report BRANCH as the exact branch name. When done — also on ` +
     `failure — cd back to the target repo and run: ${WT} clean "<the WORKTREE path>" (the branch survives). ` +

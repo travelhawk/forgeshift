@@ -147,7 +147,7 @@ How to run it:
 - **Small-wave shortcut (1–2 features)**: build them yourself, or one `forge-hammer` each
   (T3 on the execute tier), launched in ONE message: disjoint footprints
   **build in PARALLEL, never serially**, each in its own worktree
-  (`bash "$FORGE_HOME/scripts/forge-worktree.sh" new-build <n>`).
+  (`bash "$FORGE_HOME/scripts/forge-worktree.sh" new-build <n> "<product dir>"`).
 - **Waves of 3+ independent entries**: the `feature-pipeline` workflow does exactly the
   contract above in parallel and keeps your context clean. Fire it with
   `{dir, forge_home: "$FORGE_HOME", features: [{feature, tier, done_criteria}], context, known_failures}`.

@@ -1216,7 +1216,7 @@ suite('builder diff base', () => {
   test('new-build from a linked worktree cuts the branch from that worktree\'s HEAD', () => {
     const dir = mkdtempSync(join(tmpdir(), 'forge-wt-'))
     const repo = join(dir, 'repo')
-    const linked = join(dir, 'linked')
+    const linked = join(dir, 'deeper', 'linked')
     mkdirSync(repo)
     const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
     try {
@@ -1232,6 +1232,10 @@ suite('builder diff base', () => {
       assert.equal(kv.BASE, head, 'BASE is the linked worktree\'s HEAD, not the main checkout\'s')
       assert.equal(g(repo, 'rev-parse', kv.BRANCH), head, 'the build branch starts at the linked worktree\'s HEAD')
       assert.ok(existsSync(join(kv.WORKTREE, 'run.txt')), 'the build worktree has the run branch\'s files')
+      assert.ok(existsSync(join(dir, kv.WORKTREE.split('/').pop())), 'placed beside the main worktree')
+      // From another cwd the target is passed as an argument.
+      const named = execFileSync('git', ['-c', 'alias.fsh=!unset GIT_DIR; bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '2', linked], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      assert.match(named, new RegExp(`BASE=${head}`), 'new-build <index> <dir> cuts from that dir\'s HEAD')
     } finally {
       rmSync(dir, { recursive: true, force: true }) // all worktrees live inside dir
     }
