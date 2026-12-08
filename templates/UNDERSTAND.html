@@ -64,14 +64,17 @@
   TYPE: ui (what a person sees) · svc (service, API, library layer) · store (database, file, cache)
     · job (timer, worker, queue, spawned process) · ext (outside the repo: SaaS, CLI, model API).
   Zones: rect.zone around the own system, rect.zone.out around the outside boxes, 20 px outside
-    the boxes they hold, label text.zl at zone x+12, y+18 (rows start 30 px below the zone top).
-    Name the boundary that matters: "this machine" vs "outside", or browser / server / cloud.
+    the boxes they hold, so two zones leave a 24 px strip between them. Labels text.zl: own
+    zone at x+12, y+18 (rows start 30 px below its top); outside zone at its bottom-left,
+    x+12, zone bottom - 6, where no arrow passes. Name the boundary that matters: "this
+    machine" vs "outside", or browser / server / cloud.
   Arrows: <path class="e"> only with M, H, V (right angles), drawn before the boxes, from a box
     edge to a box edge. Rows: straight V between adjacent rows; same row: straight H between
     adjacent columns; anything else bends once in the 64 px gap (y = source bottom + 32) and
     never passes through a box. No two arrows share a segment; at most two crossings.
   Labels: text.el, a verb or protocol, <= 12 chars. Vertical arrow: x = line + 6, y = gap middle,
     text-anchor="start". Horizontal: x = segment middle, y = line - 8, text-anchor="middle".
+    An arrow that crosses into another zone: label in the strip between the zone borders.
   Evidence: every box and every arrow has <title>path:line symbol</title> as its first child;
     `understand-page.mjs check` verifies it. Not verifiable -> add class "unverified" or drop it.
   Since view: class added | changed | removed on the box plus a badge text.badge at
@@ -81,8 +84,8 @@
     component the step belongs to.
 <figure>
   <svg class="diagram" viewBox="0 0 912 316" role="img" aria-label="Building blocks">
-    <rect class="zone" x="20" y="20" width="872" height="104"/><text class="zl" x="32" y="38">This machine</text>
-    <rect class="zone out" x="20" y="144" width="872" height="104"/><text class="zl" x="480" y="162">Outside</text>
+    <rect class="zone" x="20" y="20" width="872" height="106"/><text class="zl" x="32" y="38">This machine</text>
+    <rect class="zone out" x="20" y="150" width="872" height="96"/><text class="zl" x="32" y="240">Outside</text>
     <path class="e" d="M200 78H264"><title>src/app.ts:12 fetchJson</title></path>
     <path class="e" d="M344 106V170"><title>server/api.ts:40 callModel</title></path>
     <g class="n ui"><title>src/app.ts:1</title><rect x="40" y="50" width="160" height="56"/><text class="name" x="120" y="73">Web UI</text><text class="file" x="120" y="91">src/app.ts</text></g>

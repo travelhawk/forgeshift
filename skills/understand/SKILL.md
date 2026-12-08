@@ -67,10 +67,10 @@ Sections, in order:
 1. **What it does** — at most four sentences: purpose, who uses it, main parts.
 2. **Building blocks** — one diagram of 5–9 components plus what is outside, then one
    `<details class="comp">` per component: what it is responsible for (one sentence), its
-   2–3 key files, at most two fragile spots. No caption paragraph; the boxes show the files.
+   2–3 key files, at most two fragile spots; each line ≤ 20 words. No caption paragraph.
 3. **A typical flow** — diagram of one path (≤ 8 steps), each step a function with its file.
 4. **Data model** — table, at most 6 rows. Only if there is one.
-5. **Responsibility** — a compact table, one or two lines per row: data that leaves the
+5. **Responsibility** — a compact table, ≤ 25 words per cell: data that leaves the
    system (what, to where) · who may do what, where credentials live (names only) · where
    it runs, how to roll back, backups · costs and licences. Nothing in the code → write
    "not found in the code"; never guess.
