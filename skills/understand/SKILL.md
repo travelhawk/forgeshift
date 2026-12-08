@@ -8,7 +8,8 @@ argument-hint: "[focus question, e.g. 'how does auth work'] · since <commit|tag
 
 "$ARGUMENTS": empty → whole-repo page. `since <ref>` → change page (§5). Anything else → a
 focus question: whole-repo page with its answer as the first section. Write the page in the
-language the user writes in; plain words, short sentences, no filler. Harness assets:
+language the user writes in, section headings included (the names below are only what
+each section holds); plain words, short sentences, no filler. Harness assets:
 `FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`.
 
 ## 1. Anchor
@@ -64,7 +65,7 @@ Start from `$FORGE_HOME/templates/UNDERSTAND.html`. Sections, in order:
 5. **Read these first** — 5–10 files in reading order, one line each on why.
 6. **How to run it** — the commands as the repo states them (manifest scripts, README);
    say they were read, not run.
-7. **Where it is fragile** — missing tests, tangled spots, hard-coded values, risky
+7. **Where it is fragile** — the worst 3–7, worst first: missing tests, tangled spots, hard-coded values, risky
    dependencies, each with its file.
 
 Diagrams are **inline SVG** to the template's pattern: no Mermaid, no script, no CDN, so the
