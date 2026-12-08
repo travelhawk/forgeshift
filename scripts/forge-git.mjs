@@ -125,7 +125,7 @@ export function ignoreLocal(cwd, path = '.agents/forge/') {
   }
   // <path> is relative to the repo root, the same anchor the exclude file uses.
   const top = git(cwd, ['rev-parse', '--show-toplevel']).out
-  if (git(top, ['check-ignore', '-q', '--', path], { allowFail: true }).status === 0) return 'already'
+  if (git(top, ['-c', 'core.fsmonitor=false', 'check-ignore', '-q', '--', path], { allowFail: true }).status === 0) return 'already'
   const exclude = resolve(top, git(top, ['rev-parse', '--git-path', 'info/exclude']).out)
   mkdirSync(dirname(exclude), { recursive: true })
   const prev = existsSync(exclude) ? readFileSync(exclude, 'utf8') : ''

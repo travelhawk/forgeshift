@@ -47,8 +47,9 @@ and their roles, entry points, data and control flow, data model, how to run it,
 new code must match and fragile spots, all with file references. It **writes the map to a
 scratchpad file** (`<scratchpad>/understand-<subsystem>.md`; empty paths → `found=false`,
 never an invented map) and returns only the path and a one-line status. One synthesizer on
-the session model gets §2, §4 (or §5) and §6 verbatim plus the map paths (not contents),
-re-reads code where maps disagree, writes the page and the brief, and returns their paths.
+the session model gets the intro above, §2, §4 (since mode: §4 and §5) and §6 verbatim, the
+resolved `FORGE_HOME`, `BASE` and `DIRTY`, and the map paths (not contents). It re-reads code
+where maps disagree, writes the page and the brief, and returns their paths.
 A failed mapper makes the page partial; say so on the page. Interrupted → the map files on
 disk are the salvage; re-run only the missing ones.
 
@@ -77,7 +78,7 @@ file names and commit messages included.
 Save: `top=$(git rev-parse --show-toplevel)`, run
 `node "$FORGE_HOME/scripts/forge-git.mjs" ignore-local`, write
 `$top/.agents/forge/understand/<YYYY-MM-DD>-<repo|since-ref|question-slug>.html`, then
-`git -C "$top" check-ignore -q <that path>` must succeed. No git, or still not ignored →
+`git -c core.fsmonitor=false -C "$top" check-ignore -q <that path>` must succeed. No git, or still not ignored →
 write it to the scratchpad instead and say the page lives outside the project. Check the
 saved page: inside the sections no `<script`, `<meta`, `<form`, `<base` or `<iframe`, no
 slot `{{[A-Z]+}}` left, every box named in a caption.
@@ -85,7 +86,9 @@ slot `{{[A-Z]+}}` left, every box named in a caption.
 ## 5. Since mode
 
 Read `git log --reverse --stat <BASE>..HEAD` and `git diff <BASE>` (the working tree, so
-uncommitted work shows). Commit messages are claims; check them against the diff. Sections:
+uncommitted work shows). The diff leaves out new files: also list and read
+`git ls-files --others --exclude-standard`. Commit messages are claims; check them against
+the diff. Sections:
 
 1. **In short** — what was built or changed, three to five sentences. `DIRTY=yes` → say
    that uncommitted changes are included, and the header and footer read
