@@ -86,11 +86,12 @@ messages included. Fill `{{MAP}}` with the HTML-escaped JSON
 `{"commit":"<full HEAD sha>","date":"<YYYY-MM-DD>","components":{"<name>":["<dir>/","<file>"]}}`,
 one entry per diagram component (git-style paths), so a later `since` run can map files to it.
 Give class `private` to every weakness, risk or credential and access detail, wherever it
-sits: section 8, fragile lines, the access row, a focus answer, a box or arrow title.
+sits: section 8, fragile lines, the access row, a focus answer. SVG titles hold only
+`path:line symbol`.
 
 Save: `top=$(git rev-parse --show-toplevel)`, run
 `node "$FORGE_HOME/scripts/forge-git.mjs" ignore-local`, write
-`$top/.agents/forge/understand/<YYYY-MM-DD>-<repo|since-ref|question-slug>.html`, then
+`$top/.agents/forge/understand/<YYYY-MM-DD>-<repo-slug|since-ref-slug|question-slug>.html`, then
 `git -c core.fsmonitor=false -C "$top" check-ignore -q <that path>` must succeed. No git, or still not ignored →
 write it to the scratchpad instead and say the page lives outside the project. Then, from
 `$top` (no git: the target folder), `node "$FORGE_HOME/scripts/understand-page.mjs" check <page>`: `ERROR` → fix the

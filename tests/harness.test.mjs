@@ -1364,6 +1364,12 @@ suite('understand-page.mjs: evidence, previous page, touched components', () => 
       assert.match(run(), /PAGE=.*a\.html\nCOMMIT=\w+\nBEHIND=2\n/, 'only our own, plainly named, well-formed page counts')
       writeFileSync(join(dir, 'b.html'), r.page({ commit: 'f'.repeat(40), components: {} }, ''))
       assert.match(run(), /PAGE=.*b\.html\nCOMMIT=\nBEHIND=\n/, 'newest page wins; a commit unknown here is not offered')
+      // a nested repo (as a submodule would be) ships its own page
+      const nested = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+      rmSync(dir, { recursive: true, force: true }); mkdirSync(dir)
+      writeFileSync(join(dir, 'sub.html'), evil)
+      nested('init', '-q'); nested('add', '-f', 'sub.html')
+      assert.match(run(), /^PAGE=$/m, 'a page tracked by a nested repo is not ours')
     } finally { r.done() }
   })
 

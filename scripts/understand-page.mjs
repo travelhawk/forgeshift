@@ -145,7 +145,12 @@ export function prevPage(cwd) {
   const rel = '.agents/forge/understand/'
   const dir = join(top, rel)
   if (!existsSync(dir)) return null
-  const tracked = new Set(git(top, ['ls-files', '-z', '--', rel]).out.split('\0').filter(Boolean).map(f => f.slice(rel.length)))
+  // A linked folder that leads out of the repo is not ours. Ask git from inside the real
+  // folder: that also finds pages shipped under another letter case or by a submodule.
+  const real = realpathSync.native(dir)
+  const out = relative(realpathSync.native(top), real)
+  if (out.startsWith('..') || isAbsolute(out)) return null
+  const tracked = new Set(git(real, ['ls-files', '-z', '--', '.']).out.split('\0').filter(Boolean))
   const pages = readdirSync(dir).filter(f => PAGE_NAME.test(f) && !tracked.has(f) && statSync(join(dir, f)).isFile())
     .map(f => ({ f: join(dir, f), t: statSync(join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t)
   for (const { f } of pages) {
@@ -181,7 +186,7 @@ export function touched(cwd, file, base) {
   }
   for (const [name, n] of count) changed.push({ name, n })
   const gone = Object.entries(map.components)
-    .filter(([, ps]) => ps.length && ps.every(ph => !existsSync(resolve(top, ph)))).map(([name]) => name)
+    .filter(([, ps]) => ps.length && ps.every(ph => !inside(top, ph.replace(/\/$/, '')))).map(([name]) => name)
   return { changed, gone, unmapped }
 }
 
