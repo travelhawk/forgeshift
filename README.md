@@ -213,6 +213,11 @@ runnable test setup — then verifies the scaffold actually boots. Already have 
 `/forge:adopt <path>` instead, which reverse-engineers a spec and progress file from what's
 there.
 
+Inherited code, or an agent built more than you followed? `/forge:understand` writes one
+HTML page for you: what the project does, diagrams of its parts and one flow, files in
+reading order, how to run it, where it is fragile. `/forge:understand since main~20` explains
+what changed, grouped by feature. Every claim names its file.
+
 **2. Build it.**
 
 ```
