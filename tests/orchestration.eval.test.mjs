@@ -249,6 +249,7 @@ suite('2026-09-11 eval fixes (behaviour)', () => {
     assert.equal(result.passed.length, 6)
     const build = prompts.find(([l]) => l === 'build:1')[1]
     assert.match(build, /bash "T:\/harness\/scripts\/forge-worktree\.sh" new-build 1/, 'builder calls the script under forge_home (trailing slash stripped)')
+    assert.ok(build.includes(`new-build 1 "${SCENARIOS['feature-pipeline'].args.dir}"`), 'builder names the target, whatever its cwd is')
     const sec = prompts.find(([l]) => l === 'security:1')[1]
     assert.match(sec, /forge-worktree\.sh" new-detached sec 1/, 'the security pass checks out the branch detached')
     const plain = []

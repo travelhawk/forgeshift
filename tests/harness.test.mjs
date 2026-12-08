@@ -1211,4 +1211,33 @@ suite('builder diff base', () => {
       rmSync(dir, { recursive: true, force: true }) // the worktree lives inside dir
     }
   })
+
+  // The target is often a linked worktree on the run's branch, not the main checkout.
+  test('new-build from a linked worktree cuts the branch from that worktree\'s HEAD', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-wt-'))
+    const repo = join(dir, 'repo')
+    const linked = join(dir, 'deeper', 'linked')
+    mkdirSync(repo)
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+    try {
+      g(repo, 'init', '-q', '-b', 'main')
+      g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'commit.gpgsign', 'false')
+      writeFileSync(join(repo, 'a.txt'), 'base\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'base')
+      g(repo, 'worktree', 'add', '-q', '-b', 'forge/run', linked)
+      writeFileSync(join(linked, 'run.txt'), 'run\n'); g(linked, 'add', '.'); g(linked, 'commit', '-q', '-m', 'run')
+      // A git alias exports GIT_DIR, which would hide the bug; agents call bash directly.
+      const out = execFileSync('git', ['-c', 'alias.fsh=!unset GIT_DIR; bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: linked, encoding: 'utf8', stdio: 'pipe' })
+      const kv = Object.fromEntries(out.trim().split(/\r?\n/).map(l => l.split(/=(.*)/s).slice(0, 2)))
+      const head = g(linked, 'rev-parse', 'HEAD')
+      assert.equal(kv.BASE, head, 'BASE is the linked worktree\'s HEAD, not the main checkout\'s')
+      assert.equal(g(repo, 'rev-parse', kv.BRANCH), head, 'the build branch starts at the linked worktree\'s HEAD')
+      assert.ok(existsSync(join(kv.WORKTREE, 'run.txt')), 'the build worktree has the run branch\'s files')
+      assert.ok(existsSync(join(dir, kv.WORKTREE.split('/').pop())), 'placed beside the main worktree')
+      // From another cwd the target is passed as an argument.
+      const named = execFileSync('git', ['-c', 'alias.fsh=!unset GIT_DIR; bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '2', linked], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      assert.match(named, new RegExp(`BASE=${head}`), 'new-build <index> <dir> cuts from that dir\'s HEAD')
+    } finally {
+      rmSync(dir, { recursive: true, force: true }) // all worktrees live inside dir
+    }
+  })
 })
