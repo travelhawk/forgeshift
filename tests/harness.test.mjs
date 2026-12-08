@@ -606,7 +606,7 @@ suite('review improvements', () => {
   // that touched a security surface gets a security pass (raises depth, never lowers it).
   test('the builder names sensitive surfaces; they go to the finish review, not to a per-feature pass', () => {
     assert.match(fp(), /required: \[[^\]]*'sensitive_surfaces'/, 'every build report must name the surfaces')
-    assert.match(fp(), /read your own diff \(git diff --merge-base HEAD/, 'the builder reads its own diff')
+    assert.match(fp(), /read your own diff \(git diff <BASE> <your branch>/, 'the builder reads its own diff against the commit it was cut from')
     assert.match(fp(), /Name it even when you handled it well/, 'naming is framed as cheap, so it is not under-reported')
     assert.match(fp(), /if \(f\.tier !== 'T1'\) return row\('pass', \[\]\)/, 'only T1 spends a per-feature security pass')
     assert.match(fp(), /review_priority: escalated\.map/, 'named surfaces are handed to the finish review')
@@ -666,7 +666,7 @@ suite('lane consistency + speed', () => {
     assert.match(fp, /sensitive_surfaces: after committing, read your own diff/, 'pipeline builder reads its diff for surfaces')
     for (const s of ['build', 'feature']) {
       const src = read('skills', s, 'SKILL.md')
-      assert.match(src, s === 'build' ? /git diff --merge-base HEAD/ : /git diff main\.\.\.feature/, `${s} lane re-checks the built diff`)
+      assert.match(src, s === 'build' ? /git diff <BASE> <branch>/ : /git diff main\.\.\.feature/, `${s} lane re-checks the built diff`)
       assert.match(src, /[Rr]aises depth only, never lowers it/, `${s} lane escalation is one-directional`)
     }
     assert.match(read('docs', 'RISK-TIERS.md'), /both lanes/i, 'RISK-TIERS states the re-check is lane-independent')
@@ -1170,5 +1170,45 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
     assert.doesNotMatch(b, /add\s+`\.agents\/(forge\/)?` to `\.git\/info\/exclude`/, 'no hand-edited exclude')
     assert.match(r, /forge-git\.mjs" merge-state/, 'resume reads merge state via the script')
     assert.match(r, /revert of a revert/i, 'a restored feature reads as integrated')
+  })
+})
+
+// A builder reads its own diff from inside its worktree, where HEAD is its branch:
+// `git diff --merge-base HEAD <branch>` is empty there, so the surface check never fired.
+// BASE from new-build shows the builder's commits from the worktree and the target repo
+// alike, and stays put when the integration branch moves on.
+suite('builder diff base', () => {
+  test('no builder instruction diffs against its own HEAD', () => {
+    for (const f of [['agents', 'forge-hammer.md'], ['skills', 'build', 'SKILL.md'], ['workflows', 'feature-pipeline.js']]) {
+      assert.doesNotMatch(read(...f), /git diff --merge-base HEAD <(your )?branch>/, `${f.join('/')}: empty inside the builder's worktree`)
+    }
+    assert.match(read('agents', 'forge-hammer.md'), /git diff <base> <your branch>/, 'the hammer diffs against its base')
+  })
+
+  test('git diff BASE BRANCH shows the work from the worktree and the target repo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-wt-'))
+    const repo = join(dir, 'repo')
+    mkdirSync(repo)
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+    try {
+      g(repo, 'init', '-q', '-b', 'forge/run')
+      g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'commit.gpgsign', 'false')
+      writeFileSync(join(repo, 'a.txt'), 'base\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'base')
+      const out = execFileSync('git', ['-c', 'alias.fsh=!bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      const kv = Object.fromEntries(out.trim().split(/\r?\n/).map(l => l.split(/=(.*)/s).slice(0, 2)))
+      assert.equal(kv.BASE, g(repo, 'rev-parse', 'HEAD'), 'BASE is the commit the branch was cut from')
+      const wt = kv.WORKTREE
+      writeFileSync(join(wt, 'auth.txt'), 'token\n'); g(wt, 'add', '.'); g(wt, 'commit', '-q', '-m', 'feature')
+      // a sibling feature lands on the integration branch meanwhile
+      writeFileSync(join(repo, 'other.txt'), 'sibling\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'sibling')
+      assert.equal(g(wt, 'diff', '--merge-base', 'HEAD', kv.BRANCH), '', 'the old command is empty inside the worktree')
+      for (const cwd of [wt, repo]) {
+        const names = g(cwd, 'diff', '--name-only', kv.BASE, kv.BRANCH)
+        assert.equal(names, 'auth.txt', `only the builder's own work, from ${cwd === wt ? 'the worktree' : 'the target repo'}`)
+      }
+      assert.equal(g(repo, 'diff', '--name-only', '--merge-base', 'HEAD', kv.BRANCH), 'auth.txt', 'the security pass command works from the target repo')
+    } finally {
+      rmSync(dir, { recursive: true, force: true }) // the worktree lives inside dir
+    }
   })
 })
