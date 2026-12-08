@@ -78,10 +78,10 @@
   Evidence: every box and every arrow has <title>path:line symbol</title> as its first child;
     `understand-page.mjs check` verifies it. Not verifiable -> add class "unverified" or drop it.
   Since view: class added | changed | removed on the box plus a badge text.badge at
-    (x + width - 8, y + 14): "+", "~", "−". Legend: only the types used, plus the badges or the
-    dashed key when present.
+    (x + width - 8, y + 14): "+", "~", "−". Legend in every diagram, the flow too: only the
+    types used, plus the badges or the dashed key when present.
   Flow: same grid, <= 8 steps, 4 per row, row 2 runs right to left; name = "n verb", type of the
-    component the step belongs to.
+    component the step belongs to; every arrow labelled like above.
 <figure>
   <svg class="diagram" viewBox="0 0 912 316" role="img" aria-label="Building blocks">
     <rect class="zone" x="20" y="20" width="872" height="106"/><text class="zl" x="32" y="38">This machine</text>
@@ -99,7 +99,7 @@
   </svg>
 </figure>
 <details class="comp"><summary><span class="dot svc"></span><b>API</b> · answers the UI, calls the model</summary>
-  <ul><li>Key files: <code>server/api.ts</code>, <code>server/model.ts</code></li><li>Fragile: no timeout on the model call (<code>server/api.ts:40</code>)</li></ul>
+  <ul><li>Key files: <code>server/api.ts</code>, <code>server/model.ts</code></li><li class="private">Fragile: no timeout on the model call (<code>server/api.ts:40</code>)</li></ul>
 </details>
 -->
 {{SECTIONS}}

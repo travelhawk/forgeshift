@@ -217,10 +217,10 @@ Inherited code, or an agent built more than you followed? `/forge:understand` wr
 HTML page for you, readable in five minutes: what the project does, a typed diagram of its
 parts with a drill-down per part, one flow, what leaves the machine and where keys live,
 files in reading order, how to run it, where it is fragile. Every box and arrow names a file
-and line that a script checks. `/forge:understand since main~20` explains what changed,
-grouped by feature and marked on the same diagram; an older page tells you how many commits
-it is behind. `/forge:understand share` also saves a snapshot without the fragile spots as
-`docs/overview.html`.
+and line (from the repo root) that a script checks. `/forge:understand since main~20`
+explains what changed, grouped by feature and marked on the same diagram; a new run tells
+you how many commits the last page is behind. `/forge:understand share` also saves a
+snapshot without weaknesses or access details as `docs/overview.html`.
 
 **2. Build it.**
 
