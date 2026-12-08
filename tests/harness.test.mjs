@@ -1305,7 +1305,7 @@ suite('understand-page.mjs: evidence, previous page, touched components', () => 
       const head = r.g('rev-parse', 'HEAD')
       const map = { commit: head, components: { API: ['src/api/'], Store: ['src/store.js'] } }
       const good = '<g class="n svc"><title>src/api/server.js:2 listen</title><rect/></g><path class="e" d="M0 0"><title>src/store.js:1</title></path>' +
-        '<g class="n ext unverified"><title>gone.js:1</title></g><g class="n ui key"><rect/></g>'
+        '<text class="el">liest</text><g class="n ext unverified"><title>gone.js:1</title></g><g class="n ui key"><rect/></g>'
       const f = join(r.dir, 'p.html')
       writeFileSync(f, r.page(map, good))
       assert.deepEqual(checkPage(r.dir, f), { errors: [], unverified: [], refs: 2 }, 'marked-unverified boxes, legend keys and commented examples are skipped')
@@ -1316,6 +1316,8 @@ suite('understand-page.mjs: evidence, previous page, touched components', () => 
       assert.deepEqual(res.unverified, ['map API: src/missing.js', 'src/api/server.js:99', 'src/api/server.js nolisten', '../outside.js'])
       assert.ok(res.errors.some(e => /box without evidence/.test(e)), 'a box with no <title> is an error')
       assert.ok(res.errors.some(e => /forbidden <script>/.test(e)), '<!--> closes at once: the script behind it is found')
+      writeFileSync(f, r.page(map, good + '<path class="e" d="M1 1"><title>src/store.js:1</title></path>'))
+      assert.deepEqual(checkPage(r.dir, f).errors, ['1 arrow(s) without a label in a diagram'], 'every arrow carries a verb label')
       writeFileSync(f, r.page({ commit: 'HEAD~1', components: {} }, good))
       assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), 'a stored commit that is not plain hex is no map')
       assert.throws(() => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'check', f], { cwd: r.dir, stdio: 'pipe' }), 'CLI exits non-zero')

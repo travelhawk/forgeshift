@@ -95,6 +95,12 @@ export function checkPage(cwd, file) {
     const ev = unescape(el[4])
     if (!verify(top, ev)) unverified.push(ev)
   }
+  // Every arrow says what it does: one text.el label per path.e in each diagram.
+  for (const svg of body.matchAll(/<svg\b[^>]*class="diagram"[^>]*>([\s\S]*?)<\/svg>/g)) {
+    const arrows = (svg[1].match(/<path\b[^>]*class="e[\s"]/g) || []).length
+    const labels = (svg[1].match(/<text\b[^>]*class="el[\s"]/g) || []).length
+    if (labels < arrows) errors.push(`${arrows - labels} arrow(s) without a label in a diagram`)
+  }
   return { errors, unverified, refs }
 }
 

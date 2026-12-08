@@ -31,7 +31,7 @@ Both modes: `node "$FORGE_HOME/scripts/understand-page.mjs" prev` gives the last
   install steps or tests to explain it; read them. Every git read runs as
   `git -c core.fsmonitor=false` with `--no-ext-diff --no-textconv` on `log`/`diff`.
 - **Evidence.** Every claim names its file (`path:line` where it helps). Every diagram box
-  and arrow carries `path:line symbol` in its `<title>`; the check in §4 proves it exists.
+  and arrow carries `path:line symbol` in its `<title>`, every arrow a verb label; the check in §4 proves it exists.
   Not verified → marked unverified, or left out. No guessed boxes.
 - **No secrets.** Name an env variable or key file, never its value.
 

@@ -72,7 +72,7 @@
     edge to a box edge. Rows: straight V between adjacent rows; same row: straight H between
     adjacent columns; anything else bends once in the 64 px gap (y = source bottom + 32) and
     never passes through a box. No two arrows share a segment; at most two crossings.
-  Labels: text.el, a verb or protocol, <= 12 chars. Vertical arrow: x = line + 6, y = gap middle,
+  Labels: every arrow has one text.el, a verb or protocol, <= 12 chars. Vertical arrow: x = line + 6, y = gap middle,
     text-anchor="start". Horizontal: x = segment middle, y = line - 8, text-anchor="middle".
     An arrow that crosses into another zone: label in the strip between the zone borders.
   Evidence: every box and every arrow has <title>path:line symbol</title> as its first child;
