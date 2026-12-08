@@ -127,7 +127,7 @@ export const featurePipelineResponder = (overrides = {}) => (prompt, opts) => {
   return null
 }
 
-export const designPanelResponder = (overrides = {}) => (prompt, opts) => {
+export const decisionPanelResponder = (overrides = {}) => (prompt, opts) => {
   const l = opts.label || ''
   if (l in overrides) return overrides[l]
   if (l.startsWith('preflight')) return preflightOK
@@ -188,11 +188,11 @@ export const CASES = [
     ],
   },
   {
-    wf: 'design-panel', scenario: 'design-panel', note: 'default panel',
+    wf: 'decision-panel', scenario: 'decision-panel', note: 'default panel',
     quality: r => [{ metric: 'final design produced', value: r.design ? 1 : 0, better: 'higher' }],
   },
   {
-    wf: 'design-panel', scenario: 'design-panel-wide', note: 'panel: wide',
+    wf: 'decision-panel', scenario: 'decision-panel-wide', note: 'panel: wide',
     quality: r => [{ metric: 'final design produced', value: r.design ? 1 : 0, better: 'higher' }],
   },
   {
@@ -220,7 +220,7 @@ export const SCENARIOS = {
     },
     responder: featurePipelineResponder,
   },
-  'design-panel': { args: { dir: DIR, brief: 'design the sync engine' }, responder: designPanelResponder },
-  'design-panel-wide': { args: { dir: DIR, brief: 'design the sync engine', panel: 'wide' }, responder: designPanelResponder },
+  'decision-panel': { args: { dir: DIR, brief: 'design the sync engine' }, responder: decisionPanelResponder },
+  'decision-panel-wide': { args: { dir: DIR, brief: 'design the sync engine', panel: 'wide' }, responder: decisionPanelResponder },
   'release-gate': { args: { dir: DIR, context: 'v1.0.0' }, responder: releaseGateResponder },
 }

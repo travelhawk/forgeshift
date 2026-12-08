@@ -74,7 +74,7 @@ writing the spec, the whole build and the finish. The build does **not** ask aga
   only the ideas moved to a later version become issues (`gh issue create --label forge`,
   body = done-criteria + tier line, same shape `retire-progress.mjs` writes).
 - Write `.agents/forge/run.json` (`command: "/next"`, baseline SHA, integration mode and branch, the wave plan
-  with every feature `pending`) so `/forge:resume` can recover a stopped run.
+  with every feature `pending`) so `/forge:status resume` can recover a stopped run.
 - Commit: `docs: plan V<n> — <theme> (<N> features)`.
 
 ## 5. Build & finish
@@ -89,4 +89,4 @@ and hard rules apply unchanged.
 commit) and the ideas moved to a later version.
 
 **Next →** merge the delivery PR(s), then `/forge:ship` on a ready-for-ship verdict; `/forge:fix <feature>` or
-`/forge:debug-hard` per named blocker otherwise.
+`/forge:fix escalate` per named blocker otherwise.

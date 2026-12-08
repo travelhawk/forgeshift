@@ -50,13 +50,12 @@ commands run on Claude Code (`/forge:build`), Codex (`$forge-build`) and OpenCod
 | `/forge:next <ideas>` | Next version: clarify ideas → tiered features → build them |
 | `/forge:feature <F#>` | One feature: plan → failing test → build → fresh-context verify |
 | `/forge:build [scope]` | Whole backlog: plan → waves → review finish → one delivery PR; asks only where a decision is open |
-| `/forge:fix <bug>` | Reproduce → regression test → fix → review |
+| `/forge:fix <bug>` | Reproduce → regression test → fix → review; `escalate <symptom>` hands a bug that beat two attempts to the hard-bug debugger |
 | `/forge:harden [scope]` | Security audit + robustness sweep + gated fixes |
 | `/forge:ship [version]` | Release commit → release-gate → checklist → tag → deploy |
-| `/forge:debug-hard <symptom>` | Escalation to the hard-bug debugger |
-| `/forge:status` · `/forge:resume` | Ground-truth report · recover a stalled run |
+| `/forge:status [resume]` | Ground-truth report · `resume` recovers and continues a stalled run |
 | `/forge:retro` | Harness retrospective: cited blockers/defects → verified, approved fixes |
-| `/forge:understand` · `/forge:design-panel` · `/forge:feature-pipeline` · `/forge:deep-review` · `/forge:release-gate` | Workflows |
+| `/forge:understand` · `/forge:decision-panel` · `/forge:deep-review` | Map a codebase · decide a design (builds nothing) · deep review |
 
 ## Model routing (full policy: `docs/MODEL-ROUTING.md`)
 
@@ -166,11 +165,11 @@ path>"}`. **Invoke by `scriptPath`, not `name`**: `Workflow({scriptPath:
 "$FORGE_HOME/workflows/<wf>.js", args: {dir, ...}})` — name resolution can fail the
 permission check on CRLF and can corrupt args. No Workflow tool on your host? Same script:
 `node "$FORGE_HOME/bin/forge-run.mjs" <wf> --args-file <json>`. If args arrive mangled, `feature-pipeline` and
-`design-panel` fall back to an input file in the product root; write it before invoking,
+`decision-panel` fall back to an input file in the product root; write it before invoking,
 delete it after.
 
 **Run state.** `/forge:build` and `/forge:next` write `.agents/forge/run.json` (gitignored) at each
-wave boundary; `/forge:resume` reads it. It accelerates recovery — git and `PROGRESS.md` (or the issues) stay
+wave boundary; `/forge:status resume` reads it. It accelerates recovery — git and `PROGRESS.md` (or the issues) stay
 authoritative, so staleness costs a reconcile, never a break.
 
 **Coexistence.** The user's global agent config (`~/.claude`, `~/.codex`,

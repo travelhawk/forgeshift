@@ -6,7 +6,7 @@ import { test, suite } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   loadSource, runWorkflow, SCENARIOS, CASES,
-  deepReviewResponder, featurePipelineResponder, designPanelResponder, releaseGateResponder,
+  deepReviewResponder, featurePipelineResponder, decisionPanelResponder, releaseGateResponder,
 } from '../evals/sim.mjs'
 
 const run = (wf, scenario, responder) =>
@@ -167,25 +167,25 @@ suite('orchestration shape (agent budgets)', () => {
     assert.ok(!calls.some(c => c.label.startsWith('security:')), 'nothing is verified on a refused target')
   })
 
-  test('design-panel: lean = 4 agents, wide = 8 (no preflight)', async () => {
-    const lean = await run('design-panel', 'design-panel', designPanelResponder())
+  test('decision-panel: lean = 4 agents, wide = 8 (no preflight)', async () => {
+    const lean = await run('decision-panel', 'decision-panel', decisionPanelResponder())
     assert.equal(lean.calls.length, 4)
     assert.ok(lean.result.design, 'lean run produces the final document')
-    const wide = await run('design-panel', 'design-panel-wide', designPanelResponder())
+    const wide = await run('decision-panel', 'decision-panel-wide', decisionPanelResponder())
     assert.equal(wide.calls.length, 8)
     assert.ok(wide.result.design)
   })
 
-  test('design-panel: a lost brief is read from the input file; all designers refusing is an error', async () => {
-    const src = loadSource('workflows/design-panel.js')
+  test('decision-panel: a lost brief is read from the input file; all designers refusing is an error', async () => {
+    const src = loadSource('workflows/decision-panel.js')
     const fromFile = await runWorkflow(src, {
-      args: { dir: SCENARIOS['design-panel'].args.dir },
-      responder: designPanelResponder({ 'input:fallback': { brief: 'design the sync engine' } }),
+      args: { dir: SCENARIOS['decision-panel'].args.dir },
+      responder: decisionPanelResponder({ 'input:fallback': { brief: 'design the sync engine' } }),
     })
     assert.equal(fromFile.calls[0].label, 'input:fallback')
     assert.ok(fromFile.result.design, 'the panel runs on the brief from the file')
     const refused = { refused: 'harness repo', summary: '', components: [], data_flow: '', tradeoffs: [], risks: [], effort_estimate: '' }
-    const r = await run('design-panel', 'design-panel', designPanelResponder({ 'design:simplest': refused, 'design:ops-first': refused, 'design:user-first': refused }))
+    const r = await run('decision-panel', 'decision-panel', decisionPanelResponder({ 'design:simplest': refused, 'design:ops-first': refused, 'design:user-first': refused }))
     assert.match(r.result.error, /Refusing to run against .*harness repo/)
   })
 

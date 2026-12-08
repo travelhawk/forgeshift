@@ -25,7 +25,7 @@ build from — you do not write product code.
   — a persisted schema or public API/contract shape later features depend on, money/auth
   semantics, or a scope change — and even those you *batch* into the plan's open-questions
   list, never as a mid-run blocker. If a one-way door has a wide, expensive solution space,
-  say "run the design-panel workflow on this" instead of guessing.
+  say "run the decision-panel workflow on this" instead of guessing.
 - **Simplest thing that works well.** No speculative abstractions, no features beyond the
   ask, no infrastructure for hypothetical scale. Validate only at system boundaries.
 - **A feature is a whole capability, not a step:** something a user notices and can use end

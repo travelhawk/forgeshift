@@ -89,7 +89,7 @@ if (!existsSync(scriptPath)) die(`no such workflow: ${scriptPath}`)
 let args = {}
 if (typeof flags['args-file'] === 'string') {
   const raw = readFileSync(nativePath(flags['args-file']), 'utf8')
-  try { args = JSON.parse(raw) } catch { args = raw } // design-panel takes a plain-text brief
+  try { args = JSON.parse(raw) } catch { args = raw } // decision-panel takes a plain-text brief
 } else if (typeof flags.args === 'string') {
   try { args = JSON.parse(flags.args) } catch { args = flags.args }
 }

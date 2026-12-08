@@ -41,11 +41,13 @@ describe('layout — one canonical source, no host lock-in', () => {
   })
 
   test('every workflow launcher names the portable runner next to the Claude tool', () => {
-    for (const wf of workflows.map(f => f.replace(/\.js$/, ''))) {
+    // feature-pipeline and release-gate have no launcher of their own: build and ship drive them.
+    const driven = ['feature-pipeline', 'release-gate']
+    for (const wf of workflows.map(f => f.replace(/\.js$/, '')).filter(w => !driven.includes(w))) {
       const src = read('skills', wf, 'SKILL.md')
       assert.match(src, new RegExp(`bin/forge-run\\.mjs" ${wf} --args-file`), `${wf} launcher gives the runner command`)
     }
-    assert.match(read('skills', 'build', 'SKILL.md'), /bin\/forge-run\.mjs/, 'build fires workflows host-neutrally')
+    assert.match(read('skills', 'build', 'SKILL.md'), /bin\/forge-run\.mjs" <name>/, 'build fires workflows host-neutrally')
     assert.match(read('skills', 'ship', 'SKILL.md'), /bin\/forge-run\.mjs" release-gate/, 'ship fires the gate host-neutrally')
   })
 

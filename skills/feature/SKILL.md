@@ -9,9 +9,8 @@ argument-hint: "[feature description or F# from the spec]"
 Build "$ARGUMENTS" tests-first. This is also the **focused task** lane: a task in plain words
 goes context → plan → build → verify → PR with no backlog, no issue and no spec row needed.
 You own the outcome, and nothing waits for a human until the PR is open. One feature per
-invocation; a whole backlog belongs in `/forge:build`, and a raw batch of
-(3+) independent items in the `feature-pipeline` workflow — point the user there when they
-list several.
+invocation; a whole backlog or a batch of (3+) independent items belongs in `/forge:build`
+(it drives the `feature-pipeline` workflow) — point the user there when they list several.
 
 ## 1. Anchor
 
@@ -98,5 +97,5 @@ standards (`$FORGE_HOME/AGENTS.md` § Standards).
 
 ## Escalation
 
-Two failed attempts at the same problem → stop: `/forge:debug-hard` for bugs, `forge-blueprint`
-or `design-panel` for design dead-ends. A third identical attempt is banned.
+Two failed attempts at the same problem → stop: `/forge:fix escalate` for bugs, `forge-blueprint`
+or `decision-panel` for design dead-ends. A third identical attempt is banned.

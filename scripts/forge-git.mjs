@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// forge-git.mjs — deterministic git reads and writes for /forge:build and /forge:resume.
+// forge-git.mjs — deterministic git reads and writes for /forge:build and /forge:status resume.
 //
 // Both jobs have one correct answer, so they are a script, never an agent turn
 // (AGENTS.md rule 12). Run with cwd inside the product repo (any worktree of it).

@@ -6,7 +6,7 @@
                  ┌──────────▼──────────┐
                  │   BUILD             │  /forge:feature (one focused task) ·
                  │  plan → test →      │  /forge:build (whole backlog) ·
-                 │  build → verify     │  feature-pipeline (raw batch)
+                 │  build → verify     │  feature-pipeline (inside build)
                  └──────────┬──────────┘
                             │  deep-review (inside build) · /forge:harden before exposure
                             ▼
@@ -19,7 +19,7 @@
                   feedback → /forge:next → next version → loop
 ```
 
-Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:debug-hard`.
+Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:fix escalate`.
 `/forge:adopt` brings an existing repo into the loop.
 
 ## Concepts — four different things

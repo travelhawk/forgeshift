@@ -201,7 +201,7 @@ suite('cross-references', () => {
 
   test('workflows referenced by skills exist as workflow files', () => {
     const wfNames = new Set(workflows.map(w => basename(w, '.js')))
-    for (const wf of ['deep-review', 'feature-pipeline', 'release-gate', 'design-panel']) {
+    for (const wf of ['deep-review', 'feature-pipeline', 'release-gate', 'decision-panel']) {
       assert.ok(wfNames.has(wf), `workflow ${wf} exists`)
     }
   })
@@ -303,8 +303,8 @@ suite('safety invariants', () => {
 
 // --- cost-optimization invariants (each optimization locks its shape here) ---
 suite('cost optimizations', () => {
-  test('design-panel defaults to the lean panel (3 designers, judge+synthesizer combined)', () => {
-    const src = readFileSync(join(workflowDir, 'design-panel.js'), 'utf8')
+  test('decision-panel defaults to the lean panel (3 designers, judge+synthesizer combined)', () => {
+    const src = readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8')
     assert.match(src, /a\.panel === 'wide'/, 'wide panel is explicit opt-in')
     assert.match(src, /wide \? ANGLES : ANGLES\.filter/, 'lean drops a designer')
     assert.match(src, /label: 'judge\+synthesize'/, 'lean judge also synthesizes (one agent, two tasks)')
@@ -356,7 +356,7 @@ suite('cost optimizations', () => {
   test('subagents are scope-boxed — bounded reads, no wholesale spec/memory crawls', () => {
     const dr = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
     assert.match(dr, /CONTEXT BUDGET/, 'review lenses carry an explicit context budget')
-    const dp = readFileSync(join(workflowDir, 'design-panel.js'), 'utf8')
+    const dp = readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8')
     assert.match(dp, /SCOPE-BOXED/, 'designers get bounded exploration')
     assert.ok(!/Explore the target repository if you need ground truth/.test(dp), 'unbounded judge exploration removed')
     const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
@@ -374,7 +374,7 @@ suite('cost optimizations', () => {
   })
 
   test('workflow agents cd standalone — chained cd trips permission prompts', () => {
-    for (const wf of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
+    for (const wf of ['deep-review', 'decision-panel', 'feature-pipeline', 'release-gate']) {
       const src = readFileSync(join(workflowDir, `${wf}.js`), 'utf8')
       assert.match(src, /standalone cd into it/, `${wf}: AT preamble mandates a standalone cd`)
       assert.ok(!/cd there at the start of/.test(src), `${wf}: per-command cd instruction removed`)
@@ -406,15 +406,15 @@ suite('cost optimizations', () => {
     assert.match(read('AGENTS.md'), /Deterministic work is a script/, 'the principle is a hard rule')
   })
 
-  test('a stalled run is resumable: /forge:build writes run-state, /forge:resume reconciles it', () => {
-    assert.ok(skills.includes('resume'), '/resume skill exists')
+  test('a stalled run is resumable: /forge:build writes run-state, /forge:status resume reconciles it', () => {
+    assert.match(read('skills', 'status', 'SKILL.md'), /^## \d\. Resume a stalled run/m, '/status carries the resume step')
     assert.match(read('skills', 'build', 'SKILL.md'), /\.agents\/forge\/run\.json/, '/forge writes .agents/forge/run.json at boundaries')
     assert.match(read('skills', 'next', 'SKILL.md'), /\.agents\/forge\/run\.json/, '/next writes it too')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /reconcile/i, '/resume reconciles run-state against git ground truth')
+    assert.match(read('skills', 'status', 'SKILL.md'), /Reconcile against reality/, 'resume reconciles run-state against git ground truth')
     assert.match(read('.gitignore'), /^\.agents\/forge\/$/m, 'run-state is local-only (gitignored)')
     assert.doesNotMatch(read('.gitignore'), /^\.agents\/$/m, 'the rest of .agents/ (project skills) stays versioned')
     assert.match(read('skills', 'kickoff', 'SKILL.md'), /Add\s+`\.agents\/forge\/` to the project `\.gitignore`/, 'products ignore only .agents/forge/')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /`\.forge\/run\.json`: read that instead/, 'resume still finds a run from an older forge')
+    assert.match(read('skills', 'status', 'SKILL.md'), /`\.forge\/run\.json`: read that instead/, 'resume still finds a run from an older forge')
   })
 })
 
@@ -526,15 +526,36 @@ suite('plugin packaging', () => {
     }
   })
 
-  test('each workflow has a launcher skill firing it by $FORGE_HOME scriptPath', () => {
-    // Plugins do not auto-register workflows/*.js as commands — the launcher
-    // skills are what keep /forge:deep-review etc. invocable.
-    for (const wf of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
-      assert.ok(skills.includes(wf), `${wf} launcher skill exists`)
-      const src = read('skills', wf, 'SKILL.md')
-      assert.match(src, new RegExp(`\\$FORGE_HOME/\\workflows/${wf}\\.js`),
-        `${wf} launcher builds scriptPath from $FORGE_HOME`)
+  test('each workflow is fired by a skill by $FORGE_HOME scriptPath', () => {
+    // Plugins do not auto-register workflows/*.js as commands — a skill is what keeps each
+    // workflow reachable: its own launcher, or the lane that drives it.
+    for (const [wf, skill] of [['deep-review', 'deep-review'], ['decision-panel', 'decision-panel'], ['feature-pipeline', 'build'], ['release-gate', 'ship']]) {
+      assert.ok(skills.includes(skill), `${skill} skill exists`)
+      const src = read('skills', skill, 'SKILL.md')
+      assert.match(src, new RegExp(`\\$FORGE_HOME/\\workflows/(${wf}|<name>)\\.js`),
+        `${skill} builds the ${wf} scriptPath from $FORGE_HOME`)
+      assert.match(src, new RegExp('`' + wf + '` workflow'), `${skill} names the ${wf} workflow`)
     }
+  })
+
+  // 0.15: 17 skills -> 13. The removed commands live on as steps of other skills; no surface
+  // may still send a user to them.
+  test('removed commands are gone and nothing points at them', () => {
+    for (const s of ['release-gate', 'feature-pipeline', 'debug-hard', 'resume', 'design-panel'])
+      assert.ok(!skills.includes(s), `skill ${s} is gone`)
+    assert.ok(!workflows.includes('design-panel.js'), 'design-panel.js is renamed to decision-panel.js')
+    const files = [p('AGENTS.md'), p('README.md'), ...['docs', 'skills', 'agents', 'templates']
+      .flatMap(d => readdirSync(p(d), { recursive: true, withFileTypes: true })
+        .filter(f => f.isFile() && /\.(md|svg)$/.test(f.name)).map(f => join(f.parentPath, f.name)))]
+    for (const f of files) {
+      if (f.includes(join('skills', 'understand'))) continue // changed in its own PR
+      assert.doesNotMatch(readFileSync(f, 'utf8'), /\/forge:(release-gate|feature-pipeline|debug-hard|resume|design-panel)\b|design-panel/, f)
+    }
+  })
+
+  test('decision-panel says it decides and builds nothing', () => {
+    assert.match(frontmatter(read('skills', 'decision-panel', 'SKILL.md')).description, /^Decides .*writes the design document; it builds nothing\./)
+    assert.match(readFileSync(join(workflowDir, 'decision-panel.js'), 'utf8'), /name: 'decision-panel'[\s\S]*builds nothing/, 'the workflow meta says so too')
   })
 
   test('the backlog builder invokes as /forge:build (avoids the /forge:forge collision)', () => {
@@ -715,9 +736,9 @@ suite('lane consistency + speed', () => {
     const life = read('docs', 'LIFECYCLE.md')
     assert.match(life, /## Who does the work/, 'the principle is stated once')
     assert.match(life, /needs 2–4 subagents from kickoff to ship/, 'the small-product budget is named')
-    assert.match(read('skills', 'feature-pipeline', 'SKILL.md'), /with `review_priority` as its `priority`/, 'direct pipeline use hands named surfaces to the review')
+    assert.match(build(), /Its `review_priority` \(feature → named surfaces\) becomes each feature's `surfaces`/, 'pipeline-named surfaces reach the finish review')
     assert.match(build(), /evidence, surfaces}]}]/, 'named surfaces are saved in run state')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /every feature's `surfaces` from run.json as its priority/, 'a resumed finish keeps them')
+    assert.match(read('skills', 'status', 'SKILL.md'), /every feature's `surfaces` from run.json as its priority/, 'a resumed finish keeps them')
     assert.match(read('skills', 'kickoff', 'SKILL.md'), /Draft the spec CONTENT yourself/, 'kickoff writes the spec in-session')
     assert.match(read('skills', 'next', 'SKILL.md'), /You turn the clarified ideas into features/, 'next decomposes in-session')
     assert.match(build(), /\*\*Yourself, fail-soft\*\*/, 'README in-session')
@@ -831,9 +852,7 @@ suite('2026-09-11 eval fixes', () => {
   test('feature-pipeline: scripts dir from forge_home arg', () => {
     const src = wf('feature-pipeline')
     assert.match(src, /const SCRIPTS = forgeHomeArg \? `\$\{forgeHomeArg\}\/scripts` : null/, 'scripts dir derived from forge_home')
-    for (const s of ['feature-pipeline', 'build']) {
-      assert.match(read('skills', s, 'SKILL.md'), /forge_home: "\$FORGE_HOME"/, `${s} launcher passes forge_home`)
-    }
+    assert.match(read('skills', 'build', 'SKILL.md'), /forge_home: "\$FORGE_HOME"/, 'build passes forge_home')
   })
 
   // Evidence discipline on the cheap tiers: no tracker ticks on the branch, unproven
@@ -854,8 +873,8 @@ suite('2026-09-11 eval fixes', () => {
     assert.match(src, /has no test script/, 'a missing test script is named in the blocker')
   })
 
-  test('design-panel: owner decision block first, one-way doors listed for approval', () => {
-    const src = wf('design-panel')
+  test('decision-panel: owner decision block first, one-way doors listed for approval', () => {
+    const src = wf('decision-panel')
     assert.match(src, /const DOC_STRUCTURE =/, 'one shared document structure')
     assert.equal((src.match(/DOC_STRUCTURE/g) || []).length, 3, 'both the lean and the wide synthesis use it')
     assert.match(src, /Decision \(FIRST/, 'decision block leads the document')
@@ -864,7 +883,7 @@ suite('2026-09-11 eval fixes', () => {
   })
 
   test('every workflow returns spend from the budget API', () => {
-    for (const f of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
+    for (const f of ['deep-review', 'decision-panel', 'feature-pipeline', 'release-gate']) {
       assert.match(wf(f), /budget\.spent\(\)/, `${f} reads spend`)
     }
   })
@@ -955,7 +974,7 @@ suite('outcome-oriented workflow', () => {
     assert.doesNotMatch(f, /block on\s+approval/i, 'a T1 plan is recorded, not approved')
     assert.doesNotMatch(f, /get a nod/i, 'ad-hoc criteria are stated, not confirmed')
     assert.doesNotMatch(f, /judge medium\/low with the user/i, 'medium/low triage is the agent\'s')
-    assert.doesNotMatch(read('skills', 'resume', 'SKILL.md'), /needs the user's\s+go-ahead/i, 'resuming does not re-ask')
+    assert.match(read('skills', 'status', 'SKILL.md'), /that is the go-ahead, so do not re-ask/, 'a user-typed resume does not re-ask')
   })
 
   test('/forge:fix ends in a branch and a delivered PR, like every other lane', () => {
@@ -982,7 +1001,7 @@ suite('outcome-oriented workflow', () => {
   })
 
   test('the pipeline hands branches to delivery; README no longer promises a PR per feature', () => {
-    assert.doesNotMatch(read('skills', 'feature-pipeline', 'SKILL.md'), /open a PR per passed feature/)
+    assert.doesNotMatch(build(), /open a PR per passed feature/)
     assert.doesNotMatch(read('README.md'), /a PR each, auto-merged/)
     assert.doesNotMatch(read('README.md'), /parallel waves, a PR each/)
   })
@@ -993,16 +1012,29 @@ suite('outcome-oriented workflow', () => {
     const m = gate.indexOf('git merge --no-ff'), s = gate.indexOf('Run the full suite')
     assert.ok(m >= 0 && s >= 0 && m < s, 'merge precedes the suite run')
     assert.match(b, /integration_branch, known_red/, 'run.json records the integration branch')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /a reverted one is \*\*failed\*\*/, 'a reverted merge never reads as integrated')
+    assert.match(read('skills', 'status', 'SKILL.md'), /a reverted one is \*\*failed\*\*/, 'a reverted merge never reads as integrated')
     assert.match(b, /integration_mode: branch/)
     assert.match(b, /Only with no\s+remote is there no protected branch/)
   })
 
-  test('resume maps legacy modes to delivery, reads the integration branch, and is user-typed only', () => {
-    const r = read('skills', 'resume', 'SKILL.md')
+  test('resume maps legacy modes to delivery, reads the integration branch, and continues only when the user typed it', () => {
+    const r = read('skills', 'status', 'SKILL.md')
     assert.match(r, /`auto-integrate` or\s+`review-PRs`: rewrite them in run\.json to `branch`/)
     assert.match(r, /integration_branch/)
-    assert.match(r, /^disable-model-invocation: true$/m)
+    // status is model-invocable, so the go-ahead to continue comes from the user's message.
+    assert.match(r, /\*\*Only the user starts a resume\.\*\* Run the continue step only when the user's own message\s+asked for it/)
+    assert.match(r, /stop after the report and name\s+`\/forge:status resume` as \*\*Next →\*\*/)
+    assert.match(r, /never merge them/, 'legacy per-feature PRs stay for the user to merge')
+  })
+
+  test('fix escalates a twice-beaten bug to forge-temper with a structured handoff, reachable directly', () => {
+    const fx = read('skills', 'fix', 'SKILL.md')
+    assert.match(fx, /^## Escalate/m)
+    assert.match(fx, /`\$ARGUMENTS`\s+starts with `escalate` → go to \*\*Escalate\*\*/, 'a bug that already beat two attempts goes straight there')
+    for (const s of ['Symptom', 'Reproduction', 'Timeline', 'Failed attempts', 'Environment']) assert.match(fx, new RegExp(`\\*\\*${s}\\*\\*`), `dossier: ${s}`)
+    assert.match(fx, /hand it to `forge-temper`/)
+    assert.ok(agentNames.has('forge-temper'), 'the debugger agent stays')
+    assert.ok(fx.split('\n').length <= 90, 'fix stays short')
   })
 
   test('no stale approval wording for removed gates anywhere in docs or skills', () => {
@@ -1165,7 +1197,7 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
   })
 
   test('build and resume call the script instead of doing the git work themselves', () => {
-    const b = read('skills', 'build', 'SKILL.md'), r = read('skills', 'resume', 'SKILL.md')
+    const b = read('skills', 'build', 'SKILL.md'), r = read('skills', 'status', 'SKILL.md')
     assert.match(b, /forge-git\.mjs" ignore-local \.agents\/forge\//, 'build ignores .agents/forge/ via the script')
     assert.doesNotMatch(b, /add\s+`\.agents\/(forge\/)?` to `\.git\/info\/exclude`/, 'no hand-edited exclude')
     assert.match(r, /forge-git\.mjs" merge-state/, 'resume reads merge state via the script')
