@@ -1,13 +1,13 @@
 // Before/after orchestration evals: run each changed workflow at a baseline git
 // revision and at HEAD on the SAME scenario, compare agents spawned and prompt
 // volume. Usage: npm run eval [-- <baselineRev>]   (default: pre-optimization rev)
-import { loadSource, runWorkflow, SCENARIOS, CASES } from './sim.mjs'
+import { loadWorkflow, runWorkflow, SCENARIOS, CASES } from './sim.mjs'
 
 const BASELINE = process.argv[2] || '9156741' // last commit before the optimization series
 
 const runAt = async (wf, scenario, rev) => {
   const { args, responder } = SCENARIOS[scenario]
-  const src = loadSource(`workflows/${wf}.js`, rev)
+  const src = loadWorkflow(wf, rev)
   const { result, calls } = await runWorkflow(src, { args, responder: responder() })
   if (result && result.error) throw new Error(`${wf}@${rev || 'HEAD'} returned error: ${result.error}`)
   return { agents: calls.length, kchars: Math.round(calls.reduce((s, c) => s + c.chars, 0) / 1000) }

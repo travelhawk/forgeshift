@@ -6,7 +6,7 @@
                  ┌──────────▼──────────┐
                  │   BUILD             │  /forge:feature (one focused task) ·
                  │  plan → test →      │  /forge:build (whole backlog) ·
-                 │  build → verify     │  feature-pipeline (raw batch)
+                 │  build → verify     │  feature-pipeline (inside build)
                  └──────────┬──────────┘
                             │  deep-review (inside build) · /forge:harden before exposure
                             ▼
@@ -19,7 +19,7 @@
                   feedback → /forge:next → next version → loop
 ```
 
-Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:debug-hard`.
+Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:fix escalate`.
 `/forge:adopt` brings an existing repo into the loop.
 
 ## Concepts — four different things
@@ -96,7 +96,7 @@ commits and PRs, run checks, review and fix its own work, and prepare deploy art
 
 A one-way door found mid-run stops the run and batches the question. No approval for phase transitions,
 status, or reversible technical choices; those are decided and logged. How each
-stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/<name>.js`).
+stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/` or `internal-workflows/<name>.js`).
 Validation depth per feature: `RISK-TIERS.md`.
 
 | Gate | What blocks |

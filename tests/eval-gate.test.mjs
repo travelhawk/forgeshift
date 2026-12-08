@@ -5,7 +5,8 @@
 import { test, suite } from 'node:test'
 import assert from 'node:assert/strict'
 import { compare, collectMetrics, THRESHOLDS } from '../evals/gate.mjs'
-import { CASES } from '../evals/sim.mjs'
+import { CASES, loadWorkflow } from '../evals/sim.mjs'
+import { execFileSync } from 'node:child_process'
 
 // A clean, all-comparable metrics fixture covering every case in CASES.
 const fixture = () => ({
@@ -164,4 +165,13 @@ suite('eval gate: live collection', () => {
     assert.deepEqual(r.failures, [])
     assert.deepEqual(r.warnings, [])
   })
+})
+
+// decision-panel was design-panel before 0.15: the baseline must still find it, or the gate
+// silently stops comparing both panel scenarios. Needs history (CI's test job may be shallow).
+const PRE_RENAME = '26a43b2'
+const hasRev = (() => { try { execFileSync('git', ['cat-file', '-e', `${PRE_RENAME}^{commit}`], { stdio: 'ignore' }); return true } catch { return false } })()
+test('a renamed workflow is found under its former name at an older revision', { skip: !hasRev && 'no history' }, () => {
+  assert.match(loadWorkflow('decision-panel', PRE_RENAME), /name: 'design-panel'/)
+  assert.match(loadWorkflow('release-gate', PRE_RENAME), /name: 'release-gate'/, 'a moved one is found in its old folder')
 })

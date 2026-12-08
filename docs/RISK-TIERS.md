@@ -3,7 +3,7 @@
 Every feature is tagged **T1/T2/T3** at spec time. The tag sets validation depth: a payment
 webhook gets concentrated scrutiny, a read-only list gets a smoke test. This page defines how
 to classify. What each tier then runs — stages, models, efforts — is code:
-`workflows/feature-pipeline.js` (`buildOpts`, the verify stage). Where this page and the code
+`internal-workflows/feature-pipeline.js` (`buildOpts`, the verify stage). Where this page and the code
 disagree, the code is right and this page is the bug.
 
 ## Classify on capability, not on the noun

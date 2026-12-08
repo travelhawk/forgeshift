@@ -67,7 +67,7 @@ reference touchstone — with a cheap visual mock where it helps. The winner lan
 **Art direction** section and binds every builder and every visual checkpoint.
 
 A genuinely hard architecture question (wide solution space, expensive to reverse) → offer the
-`design-panel` workflow rather than guessing.
+`decision-panel` workflow rather than guessing.
 
 ## 3. Stack
 

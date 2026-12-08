@@ -12,7 +12,7 @@ formats below were verified on 2026-09-21 (claude 2.1.272, codex-cli 0.154.0, op
 |---|---|---|---|
 | `skills/<name>/SKILL.md` | plugin skill `/forge:<name>` | Agent Skill `$forge-<name>` | Agent Skill + command `/forge-<name>` |
 | `agents/forge-*.md` | plugin subagent | `.codex/agents/forge-*.toml` | `opencode/agents/forge-*.md` (`mode: subagent`) |
-| `workflows/*.js` | native Workflow tool | `bin/forge-run.mjs` | `bin/forge-run.mjs` |
+| `workflows/*.js`, `internal-workflows/*.js` | native Workflow tool | `bin/forge-run.mjs` | `bin/forge-run.mjs` |
 | `AGENTS.md` (manual) | via the `CLAUDE.md` stub (`@AGENTS.md`) | read natively | read natively |
 
 Claude Code loads the repo as a plugin, unchanged. Every other host gets a **rendered copy**

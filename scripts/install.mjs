@@ -22,7 +22,7 @@ import { renderSkill, renderCodexAgent, renderOpencodeAgent, renderOpencodeComma
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 // What a skill or the runner reads at run time. No tests, no evals, no private references/.
-const HARNESS = ['AGENTS.md', 'package.json', '.claude-plugin', 'agents', 'bin', 'docs', 'lib', 'scripts', 'skills', 'templates', 'workflows']
+const HARNESS = ['AGENTS.md', 'package.json', '.claude-plugin', 'agents', 'bin', 'docs', 'lib', 'scripts', 'skills', 'templates', 'workflows', 'internal-workflows']
 // Written into the harness copy. Only a directory carrying it is ever replaced or deleted.
 const MARKER = '.forge-install.json'
 

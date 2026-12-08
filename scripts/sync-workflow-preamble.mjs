@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Rewrite the args guard in every workflows/*.js from lib/workflow-preamble.mjs.
+// Rewrite the args guard in every workflow script (workflows/, internal-workflows/) from
+// lib/workflow-preamble.mjs.
 //
 //   node scripts/sync-workflow-preamble.mjs            # fix every workflow in place
 //   node scripts/sync-workflow-preamble.mjs --check    # report drift, change nothing (exit 1)
@@ -8,20 +9,22 @@
 // The guard is duplicated on purpose — a workflow script body cannot import — so this
 // script is the only way it is edited. tests/harness.test.mjs runs the same comparison.
 import { readFileSync, writeFileSync, readdirSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARGS_GUARD, TAG, END } from '../lib/workflow-preamble.mjs'
+import { WORKFLOW_DIRS } from '../lib/workflow-paths.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const argv = process.argv.slice(2)
 const check = argv.includes('--check')
 // A directory argument lets the suite check a copy; without one it is this repo's workflows.
-const dir = resolve(argv.find(a => !a.startsWith('--')) || join(ROOT, 'workflows'))
+const dirArg = argv.find(a => !a.startsWith('--'))
+const dirs = dirArg ? [resolve(dirArg)] : WORKFLOW_DIRS.map(d => join(ROOT, d))
 
 let drift = 0
 let missing = 0
-for (const file of readdirSync(dir).filter(f => f.endsWith('.js')).sort()) {
-  const path = join(dir, file)
+for (const path of dirs.flatMap(d => readdirSync(d).filter(f => f.endsWith('.js')).sort().map(f => join(d, f)))) {
+  const file = basename(path)
   const src = readFileSync(path, 'utf8')
   // The opening sentinel carries a "regenerate me" note, so match only its stable tag.
   const start = src.indexOf(TAG)

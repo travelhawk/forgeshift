@@ -79,12 +79,13 @@ drive whole products through a set of `/forge:*` commands: `/forge:kickoff` to
 spec-and-scaffold, `/forge:build` to build a backlog hands-off, `/forge:ship` to release.
 The plugin ships the parts that make that reliable:
 
-- **12 lifecycle skills** — `/forge:kickoff`, `/forge:next`, `/forge:feature`, `/forge:build`,
+- **11 lifecycle skills** — `/forge:kickoff`, `/forge:next`, `/forge:feature`, `/forge:build`,
   `/forge:fix`, `/forge:harden`, `/forge:ship`, and more — playbooks that run *with you* in
   the session and pause at real decision points.
-- **4 orchestration workflows** — `/forge:deep-review`, `/forge:design-panel`,
-  `/forge:feature-pipeline`, `/forge:release-gate` — parallel agent fleets for review, release
-  gates, feature batches, and design panels that run *without you*, in breadth.
+- **4 orchestration workflows** — `/forge:deep-review` and `/forge:decision-panel` as their
+  own commands; the feature pipeline and the release gate run inside `/forge:build` and
+  `/forge:ship` — parallel agent fleets for review, release gates, feature batches, and
+  design decisions that run *without you*, in breadth.
 - **8 specialist agents** — planner, implementer, reviewer, debugger, tester, security,
   scout, scribe — each fresh-context and model-routed, so the builder never grades its own work.
 - **An operating manual** (`AGENTS.md`) + method docs + 8 stack playbooks that every command
@@ -212,6 +213,11 @@ runnable test setup — then verifies the scaffold actually boots. Already have 
 `/forge:adopt <path>` instead, which reverse-engineers a spec and progress file from what's
 there.
 
+Inherited code, or an agent built more than you followed? `/forge:understand` writes one
+HTML page for you: what the project does, diagrams of its parts and one flow, files in
+reading order, how to run it, where it is fragile. `/forge:understand since main~20` explains
+what changed, grouped by feature. Every claim names its file.
+
 **2. Build it.**
 
 ```
@@ -250,8 +256,8 @@ and when it pauses for you.
 | Asset anchor | `bin/forge-home` | Resolves the harness install dir so skills read bundled templates/docs/workflows from any product folder |
 | Operating manual | `AGENTS.md` | The rules every command runs under (`CLAUDE.md` is a one-line `@AGENTS.md` stub) |
 | Specialists | `agents/forge-*.md` | blueprint/quench/temper — planner/reviewer/debugger (session model); hammer/proof/warden — implementer/tester/security (Opus); prospector/etcher — scout/scribe (Sonnet) |
-| Lifecycle skills | `skills/` | `/forge:kickoff` `/forge:adopt` `/forge:next` `/forge:feature` `/forge:build` `/forge:fix` `/forge:harden` `/forge:ship` `/forge:debug-hard` `/forge:status` `/forge:retro` `/forge:understand` |
-| Orchestration | `workflows/` | `/forge:design-panel` `/forge:feature-pipeline` `/forge:deep-review` `/forge:release-gate` |
+| Lifecycle skills | `skills/` | `/forge:kickoff` `/forge:adopt` `/forge:next` `/forge:feature` `/forge:build` `/forge:fix` `/forge:harden` `/forge:ship` `/forge:status` `/forge:retro` `/forge:understand` |
+| Orchestration | `workflows/` · `internal-workflows/` | `/forge:decision-panel` `/forge:deep-review` · `feature-pipeline` (run by `/forge:build`) `release-gate` (run by `/forge:ship`), kept out of the command menu |
 | Playbooks | `docs/playbooks/` | Verified 2026-07 default stacks per product type |
 | Templates | `templates/` | SPEC, FEATURE, ADR, PROGRESS, release checklist, project AGENTS.md |
 | Method docs | `docs/` | COMMANDS (guide + diagram), LIFECYCLE, ORCHESTRATION, MODEL-ROUTING, HOSTS |

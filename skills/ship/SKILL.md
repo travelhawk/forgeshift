@@ -29,7 +29,7 @@ the product. Resolve their home once and reuse it this session:
 
 ## 2. Automated gate
 
-Run the `release-gate` workflow, `$FORGE_HOME/workflows/release-gate.js` by absolute path —
+Run the `release-gate` workflow, `$FORGE_HOME/internal-workflows/release-gate.js` by absolute path —
 Claude Code: the Workflow tool with that file as `scriptPath`; any other host: `node
 "$FORGE_HOME/bin/forge-run.mjs" release-gate --args-file <json>` — with `args: {dir: "<absolute product root>", context:
 "<version + change summary>"}`. It runs static/security/docs checks in parallel, then

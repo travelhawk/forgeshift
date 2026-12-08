@@ -21,7 +21,8 @@ an independent check, real parallelism, or keeping your own context clear.
 
 - `cd` into the target product (ambiguous → ask; that is before the run, so it's allowed).
 - `FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`. Fire workflows by
-  absolute path `$FORGE_HOME/workflows/<name>.js` — Claude Code: the Workflow tool with that
+  absolute path: `$FORGE_HOME/internal-workflows/feature-pipeline.js`,
+  `$FORGE_HOME/workflows/deep-review.js` — Claude Code: the Workflow tool with that
   file as `scriptPath`; any other host: `node "$FORGE_HOME/bin/forge-run.mjs" <name>
   --args-file <json>`. Always pass the product as their `dir` arg — workflows do not follow
   the shell `cd`.
@@ -46,7 +47,7 @@ an independent check, real parallelism, or keeping your own context clear.
   `surfaces` holds the sensitive surfaces the builder named: the finish review's priority is
   built from it, so it must survive a resume or a long run. Update
   it at every wave boundary, with `next` naming the exact resume action. Git stays
-  authoritative; the file only speeds up `/forge:resume`.
+  authoritative; the file only speeds up `/forge:status resume`.
 
 ## 1. Wave plan
 
@@ -120,7 +121,7 @@ You are the orchestrator, and a capable builder yourself. Per wave, decide who b
   each in its own worktree), **protecting your context** (a feature that would read a lot of
   code you will not need again), or **an independent check** (below). Not for ceremony.
 
-The per-feature contract is the same either way (`$FORGE_HOME/workflows/feature-pipeline.js`
+The per-feature contract is the same either way (`$FORGE_HOME/internal-workflows/feature-pipeline.js`
 is the reference):
 
 - **One builder per feature, no separate plan.** It reads the code it touches, plans inline,
@@ -153,6 +154,7 @@ How to run it:
   `{dir, forge_home: "$FORGE_HOME", features: [{feature, tier, done_criteria}], context, known_failures}`.
   Mirror the same object into `feature-pipeline.input.json` in the product root before
   invoking (args fallback), delete it after. A workflow-level error is a stop condition.
+  Its `review_priority` (feature → named surfaces) becomes each feature's `surfaces`.
 - Remove worktrees before linting the merged result: a stale worktree makes `lint` traverse
   a second copy of the source.
 
@@ -188,7 +190,7 @@ user's explicit go.
 
 Per FAILED feature: record branch + issues, continue the wave. A failure blocks only its
 dependents. After the last wave, ONE retry round for failures that read fixable; whatever
-fails twice is reported for `/forge:fix` or `/forge:debug-hard`.
+fails twice is reported for `/forge:fix` or `/forge:fix escalate`.
 
 ## 4. Visual checkpoints (UI products — fail-soft, never a stop)
 
@@ -276,4 +278,4 @@ branch that conflicts beyond a safe resolution and that later waves depend on.
 
 `/forge:build` never force-pushes, never merges a feature that failed verification, and
 never weakens a test to get green. It never merges into a protected branch. On any stop,
-`.agents/forge/run.json` holds the state for `/forge:resume`.
+`.agents/forge/run.json` holds the state for `/forge:status resume`.
