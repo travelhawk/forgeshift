@@ -55,7 +55,7 @@ commands run on Claude Code (`/forge:build`), Codex (`$forge-build`) and OpenCod
 | `/forge:ship [version]` | Release commit → release-gate → checklist → tag → deploy |
 | `/forge:status [resume]` | Ground-truth report · `resume` recovers and continues a stalled run |
 | `/forge:retro` | Harness retrospective: cited blockers/defects → verified, approved fixes |
-| `/forge:understand` · `/forge:decision-panel` · `/forge:deep-review` | Map a codebase · decide a design (builds nothing) · deep review |
+| `/forge:understand` · `/forge:decision-panel` · `/forge:deep-review` | Explain a codebase or what changed, as one HTML page · decide a design (builds nothing) · deep review |
 
 ## Model routing (full policy: `docs/MODEL-ROUTING.md`)
 
