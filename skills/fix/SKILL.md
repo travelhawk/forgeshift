@@ -63,7 +63,9 @@ release.
 
 A third attempt with the same approach fails like the first two, so change the approach:
 full context, fresh eyes, the session's strongest model (switch to it first if you have the
-quota). Write the handoff dossier, then hand it to `forge-temper`:
+quota). First the branch: already on a feature or fix branch (you came from `/forge:feature`,
+`/forge:build` or `/forge:status resume`) → stay on it; otherwise start `fix/<slug>` as in §2.
+Write the handoff dossier, then hand it to `forge-temper`:
 
 - **Symptom**: observed vs expected, verbatim error output.
 - **Reproduction**: exact steps and how reliably it fires; unknown → reproduction is the first goal.
@@ -74,6 +76,7 @@ quota). Write the handoff dossier, then hand it to `forge-temper`:
 Label hypotheses as hypotheses. `forge-temper` works reproduce → fault model →
 discriminating experiments → root-cause fix → regression test proven in both directions.
 Spot-check that proof against its evidence; an intermittent bug needs enough repeat runs that
-the old failure rate would have shown. Then continue at **4. Review** with its fix, and
-record the root cause as trigger → mechanism → symptom in §7.
+the old failure rate would have shown. Commit its fix as in §3. Came from another lane → hand
+the branch back to it (no PR of your own; that lane reviews and delivers). Otherwise continue
+at **4. Review**. Record the root cause as trigger → mechanism → symptom in §7.
 

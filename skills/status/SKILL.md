@@ -52,12 +52,15 @@ session) without re-planning or branch archaeology. **Git is ground truth;
 `.agents/forge/run.json` is the map that makes reading it fast.** A missing or stale map
 never blocks recovery.
 
-**Only the user starts a resume.** Run the continue step only when the user's own message
-asked for it (`/forge:status resume`). Reached any other way (the model chose this skill,
-another skill or an agent message asked), stop after the report and name
-`/forge:status resume` as **Next →**.
+**Only the user starts a resume.** Steps 1–4 below run only when the user's own message
+asked for it (`/forge:status resume`); they replace §1–3, so no PROGRESS handoff is written.
+Reached any other way (the model chose this skill, another skill or an agent message asked),
+stay read-only: read run.json, add its recorded `next` to the §2 report marked unverified,
+and name `/forge:status resume` as **Next →**. No checkout, no run.json rewrite, no worktree
+removal.
 
-1. **Locate.** Resolve `FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`.
+1. **Locate.** Establish the target product and cd into it (`$ARGUMENTS` may name it;
+   ambiguous → ask). Resolve `FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`.
    Read `.agents/forge/run.json` if present (a run from an older forge left it in
    `.forge/run.json`: read that instead): `baseline_sha`, `integration_mode`,
    `integration_branch`, the wave plan, each feature's last-known status.
@@ -76,8 +79,10 @@ another skill or an agent message asked), stop after the report and name
    the integration branch prints `STATE=integrated|reverted|absent`; it follows the whole
    revert chain, so a revert of a revert reads as integrated again. Correct `run.json`
    wherever it disagrees with git.
-3. **Report**: feature → tier → true status → branch / PR → evidence; stale worktrees to
-   prune (`bash "$FORGE_HOME/scripts/forge-worktree.sh" clean`); NEW suite failures vs.
+3. **Report**: feature → tier → true status → branch / PR → evidence; stale worktrees
+   (`git worktree prune` drops records whose folder is gone; remove a leftover folder with
+   `git worktree remove <path>`, never `--force`, and only when `git -C <path> status
+   --porcelain` is empty: uncommitted work is reported, never removed); NEW suite failures vs.
    baseline (a stop condition). Then **the one next action, stated exactly**, e.g. "resume
    at wave 3 (F7–F9 not started)" or "run complete — nothing to resume".
 4. **Continue** (user-typed resume only, see above; that is the go-ahead, so do not re-ask).

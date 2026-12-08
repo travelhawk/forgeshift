@@ -1037,9 +1037,14 @@ suite('outcome-oriented workflow', () => {
     assert.match(r, /`auto-integrate` or\s+`review-PRs`: rewrite them in run\.json to `branch`/)
     assert.match(r, /integration_branch/)
     // status is model-invocable, so the go-ahead to continue comes from the user's message.
-    assert.match(r, /\*\*Only the user starts a resume\.\*\* Run the continue step only when the user's own message\s+asked for it/)
+    assert.match(r, /\*\*Only the user starts a resume\.\*\* Steps 1–4 below run only when the user's own message\s+asked for it/)
     assert.match(r, /stop after the report and name\s+`\/forge:status resume` as \*\*Next →\*\*/)
     assert.match(r, /never merge them/, 'legacy per-feature PRs stay for the user to merge')
+    assert.match(r, /No checkout, no run\.json rewrite, no worktree\s+removal\./, 'a model-started status stays read-only')
+    assert.match(r, /they replace §1–3/, 'resume says which steps it replaces')
+    assert.match(r, /ambiguous → ask/, 'resume finds the target product first')
+    assert.match(r, /`git worktree prune`/, 'stale worktree records are pruned')
+    assert.match(r, /never `--force`/, 'a worktree with uncommitted work is never force-removed')
   })
 
   test('fix escalates a twice-beaten bug to forge-temper with a structured handoff, reachable directly', () => {
@@ -1048,6 +1053,10 @@ suite('outcome-oriented workflow', () => {
     assert.match(fx, /`\$ARGUMENTS`\s+starts with `escalate` → go to \*\*Escalate\*\*/, 'a bug that already beat two attempts goes straight there')
     for (const s of ['Symptom', 'Reproduction', 'Timeline', 'Failed attempts', 'Environment']) assert.match(fx, new RegExp(`\\*\\*${s}\\*\\*`), `dossier: ${s}`)
     assert.match(fx, /hand it to `forge-temper`/)
+    const esc = fx.slice(fx.indexOf('## Escalate'))
+    assert.ok(esc.indexOf('start `fix/<slug>`') < esc.indexOf('hand it to `forge-temper`'), 'the branch exists before the handoff')
+    assert.match(esc, /Commit its fix as in §3/)
+    assert.match(esc, /hand\s+the branch back to it \(no PR of your own/, 'a calling lane delivers, not fix')
     assert.ok(agentNames.has('forge-temper'), 'the debugger agent stays')
     assert.ok(fx.split('\n').length <= 90, 'fix stays short')
   })

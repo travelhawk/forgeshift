@@ -485,6 +485,8 @@ describe('runner + installer — safety', () => {
     try {
       assert.equal(install('--project', dir, '--host', 'codex', '--home', home).code, 0)
       assert.ok(existsSync(codexAgent) && existsSync(skill), 'codex agents and the shared skills are written')
+      for (const f of ['feature-pipeline.js', 'release-gate.js'])
+        assert.ok(existsSync(join(home, 'internal-workflows', f)), `the harness copy carries internal-workflows/${f} for $forge-build and $forge-ship`)
 
       // An agent file that existed in the previous version must not survive the upgrade.
       const ghost = join(dir, '.codex', 'agents', 'forge-ghost.toml')

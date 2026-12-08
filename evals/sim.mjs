@@ -23,15 +23,19 @@ export function loadSource(relPath, rev = null) {
 
 // A workflow by name, wherever it lived at that revision: workflows/ or internal-workflows/
 // (feature-pipeline and release-gate moved there in 0.15), or .claude/workflows/ before
-// 2026-09-19. At HEAD a name found nowhere throws, so the gate still fails closed on it.
+// 2026-09-19, under its former name if it was renamed. At HEAD a name found nowhere
+// throws, so the gate still fails closed on it.
+const FORMER_NAMES = { 'decision-panel': 'design-panel' } // renamed in 0.15
 export function loadWorkflow(name, rev = null) {
   if (!rev) {
     const f = workflowFile(ROOT, name)
     if (!f) throw new Error(`no such workflow: ${name}`)
     return readFileSync(f, 'utf8')
   }
-  for (const d of WORKFLOW_DIRS) {
-    try { return loadSource(`${d}/${name}.js`, rev) } catch { /* next */ }
+  for (const n of [name, FORMER_NAMES[name]].filter(Boolean)) {
+    for (const d of WORKFLOW_DIRS) {
+      try { return loadSource(`${d}/${n}.js`, rev) } catch { /* next */ }
+    }
   }
   throw new Error(`workflow ${name} absent at ${rev}`)
 }
