@@ -228,6 +228,14 @@ suite('cross-references', () => {
     assert.match(src, /--no-ext-diff --no-textconv/, 'git reads of the untrusted repo run no repo-configured programs')
     assert.match(page, /Content-Security-Policy" content="default-src 'none'[^"]*form-action 'none'; base-uri 'none'"/, 'the page loads nothing and submits nowhere')
     assert.doesNotMatch(page, /<script/i, 'diagrams are inline SVG; the page runs no script')
+    // Evidence is checked by script, the page remembers its commit, an old page offers `since`.
+    assert.match(src, /understand-page\.mjs" check <page>/, 'every box and arrow reference is checked before the page counts')
+    assert.match(src, /understand-page\.mjs" prev/, 'an earlier page is found by script, its commit never read by hand')
+    assert.match(src, /understand-page\.mjs" touched <page> <BASE>/, 'since maps changed files to components by script')
+    assert.match(page, /<template id="forge-understand-map">\{\{MAP\}\}<\/template>/, 'inert component map with the commit')
+    assert.match(page, /Grid: column c[\s\S]*Arrows:[\s\S]*Labels:/, 'repeatable layout rules ship in the template')
+    assert.match(src, /only on the user's explicit request[\s\S]*docs\/overview\.html[\s\S]*ask[\s\S]*minus every `private` element[\s\S]*check --share/, 'a shared copy is opt-in, asks before overwriting, drops private content and is checked')
+    assert.doesNotMatch(src, /page whose `COMMIT` is `BASE`/, 'since only uses a page the script found')
   })
 })
 
@@ -1268,6 +1276,120 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
     assert.doesNotMatch(b, /add\s+`\.agents\/(forge\/)?` to `\.git\/info\/exclude`/, 'no hand-edited exclude')
     assert.match(r, /forge-git\.mjs" merge-state/, 'resume reads merge state via the script')
     assert.match(r, /revert of a revert/i, 'a restored feature reads as integrated')
+  })
+})
+
+// /forge:understand pages carry evidence and a component map; checking them has one answer.
+suite('understand-page.mjs: evidence, previous page, touched components', () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-understand-'))
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    g('init', '-q', '-b', 'main')
+    g('config', 'user.name', 't'); g('config', 'user.email', 't@t'); g('config', 'commit.gpgsign', 'false')
+    mkdirSync(join(dir, 'src', 'api'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'api', 'server.js'), 'const x = 1\nexport function listen() {}\n')
+    writeFileSync(join(dir, 'src', 'store.js'), 'export const save = 1\n')
+    g('add', '.'); g('commit', '-q', '-m', 'base')
+    const page = (map, svg, extra = '') => {
+      const json = JSON.stringify(map).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+      return `<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body>
+<!-- example: <g class="n svc"><title>nope.js:9</title></g> --><svg class="diagram">${svg}</svg>${extra}
+<template id="forge-understand-map">${json}</template></body></html>`
+    }
+    return { dir, g, page, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  test('check: real refs pass; bad files, lines, ranges, symbols, map paths, tags, labels and legends fail', async () => {
+    const { checkPage } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      writeFileSync(join(r.dir, 'src', 'my file.js'), 'hello\n'); r.g('add', '.'); r.g('commit', '-qm', 'space')
+      const head = r.g('rev-parse', 'HEAD')
+      const map = { commit: head, components: { API: ['src/api/'], Store: ['src/store.js'] } }
+      // a removed component keeps its box (class removed) but has no map entry
+      const good = '<g class="n svc"><title>src/api/server.js:2 listen</title><rect/></g><path class="e" d="M0 0"><title>src/store.js:1</title></path>' +
+        "<text class='el'>liest</text><g class='n ui'><title>src/my file.js:1 hello</title></g><g class='n ui'><title>src/my file.js hello</title></g>" +
+        '<g class="n job removed"><title>src/old.js:4 gone</title></g><g class="n ext unverified"><title>gone.js:1</title></g><g class="n ui key"><rect/></g>'
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page(map, good))
+      assert.deepEqual(checkPage(r.dir, f), { errors: [], unverified: [], refs: 4 }, 'quotes of either kind, paths with spaces; removed, unverified, legend and commented boxes skipped')
+      writeFileSync(f, r.page({ ...map, components: { API: ['src/api', 'src/missing.js'] } },
+        good + '<g class="n svc"><title>src/api/server.js:3</title></g><g class="n svc"><title>src/api/server.js:2-1</title></g>' +
+        '<g class="n svc"><title>src/api/server.js nolisten</title></g><g class="n svc"><title>../outside.js</title></g><g class="n job"><rect/></g>' +
+        "<line class='e' x1='0'/>", '<!-- <script>x</script> -->'))
+      const res = checkPage(r.dir, f)
+      assert.deepEqual(res.unverified, ['map API: src/api', 'map API: src/missing.js', 'src/api/server.js:3', 'src/api/server.js:2-1', 'src/api/server.js nolisten', '../outside.js'],
+        'a directory without its slash, a line past the end, a reversed range')
+      assert.ok(res.errors.some(e => /box without evidence/.test(e)) && res.errors.some(e => /arrow without evidence/.test(e)), 'a <line> arrow needs evidence too')
+      assert.ok(res.errors.some(e => /forbidden <script>/.test(e)), 'forbidden tags count inside comments too')
+      writeFileSync(f, r.page(map, good + '<path class="e" d="M1 1"><title>src/store.js:1</title></path>').replace('<g class="n ui key"><rect/></g>', ''))
+      assert.deepEqual(checkPage(r.dir, f).errors, ['1 arrow(s) without a label in a diagram', 'a diagram without a legend'])
+      for (const bad of [['./src/store.js'], ['src\\store.js'], ['//host/share/'], ['C:/x.js'], ['/etc/passwd'], ['src/../x']]) {
+        writeFileSync(f, r.page({ commit: head, components: { X: bad } }, good))
+        assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), JSON.stringify(bad) + ' is no git-style path')
+      }
+      for (const commit of ['HEAD~1', '']) {
+        writeFileSync(f, r.page({ commit, components: {} }, good))
+        assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), JSON.stringify(commit) + ' is no commit for a repo with commits')
+      }
+      writeFileSync(f, r.page(map, good, '<li class="x private">weak spot</li>'))
+      assert.deepEqual(checkPage(r.dir, f).errors, [], 'private content is fine on the own page')
+      assert.ok(checkPage(r.dir, f, { share: true }).errors.some(e => /private/.test(e)), 'but not in the shared copy')
+      assert.throws(() => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'check', '--share', f], { cwd: r.dir, stdio: 'pipe' }), 'CLI exits non-zero')
+      // no git: the folder itself is the root and the map commit is empty
+      const plain = mkdtempSync(join(tmpdir(), 'forge-understand-nogit-'))
+      try {
+        cpSync(join(r.dir, 'src'), join(plain, 'src'), { recursive: true })
+        writeFileSync(join(plain, 'p.html'), r.page({ commit: '', components: map.components }, good))
+        assert.deepEqual(checkPage(plain, join(plain, 'p.html')).errors, [], 'a folder without git can pass')
+      } finally { rmSync(plain, { recursive: true, force: true }) }
+    } finally { r.done() }
+  })
+
+  test('prev: newest own page, commits behind; repo-shipped, oddly named or forged pages are skipped', async () => {
+    const r = setup()
+    try {
+      const run = () => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'prev'], { cwd: r.dir, encoding: 'utf8' })
+      assert.match(run(), /^PAGE=$/m, 'no earlier page')
+      const old = r.g('rev-parse', 'HEAD')
+      writeFileSync(join(r.dir, 'src', 'store.js'), 'export const save = 2\n'); r.g('commit', '-qam', 'two')
+      const dir = join(r.dir, '.agents', 'forge', 'understand'); mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'a.html'), r.page({ commit: old, date: '2026-01-01', components: {} }, ''))
+      assert.match(run(), new RegExp(`PAGE=.*a\\.html\\nCOMMIT=${old}\\nBEHIND=1\\nDATE=2026-01-01`))
+      // newer, but shipped by the repo, named to break a shell, or with a forged component name
+      const evil = r.page({ commit: old, components: {} }, '')
+      writeFileSync(join(dir, 'shipped.html'), evil); r.g('add', '-f', join(dir, 'shipped.html')); r.g('commit', '-qm', 'ship a page')
+      writeFileSync(join(dir, 'x$(echo PWNED).html'), evil)
+      writeFileSync(join(dir, 'c.html'), r.page({ commit: old, components: { 'a\nGONE=x': ['src/'] } }, ''))
+      assert.match(run(), /PAGE=.*a\.html\nCOMMIT=\w+\nBEHIND=2\n/, 'only our own, plainly named, well-formed page counts')
+      writeFileSync(join(dir, 'b.html'), r.page({ commit: 'f'.repeat(40), components: {} }, ''))
+      assert.match(run(), /PAGE=.*b\.html\nCOMMIT=\nBEHIND=\n/, 'newest page wins; a commit unknown here is not offered')
+      // a nested repo (as a submodule would be) ships its own page
+      const nested = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+      rmSync(dir, { recursive: true, force: true }); mkdirSync(dir)
+      writeFileSync(join(dir, 'sub.html'), evil)
+      nested('init', '-q'); nested('add', '-f', 'sub.html')
+      assert.match(run(), /^PAGE=$/m, 'a page tracked by a nested repo is not ours')
+    } finally { r.done() }
+  })
+
+  test('touched: changed components, gone components and unmapped files since a base', async () => {
+    const { touched } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      const base = r.g('rev-parse', 'HEAD')
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page({ commit: base, components: { API: ['src/api/'], Store: ['src/store.js'] } }, ''))
+      r.g('rm', '-q', 'src/store.js'); r.g('commit', '-qm', 'drop store')
+      writeFileSync(join(r.dir, 'src', 'api', 'server.js'), 'changed\n')
+      writeFileSync(join(r.dir, 'src', 'new.js'), 'new\n')
+      assert.deepEqual(touched(r.dir, f, base), {
+        changed: [{ name: 'API', n: 1 }, { name: 'Store', n: 1 }], gone: ['Store'], unmapped: ['p.html', 'src/new.js'],
+      })
+      assert.throws(() => touched(r.dir, f, 'main; rm -rf'), /not a full commit sha/)
+      writeFileSync(f, r.page({ commit: base, components: { X: ['//host/share/'] } }, ''))
+      assert.throws(() => touched(r.dir, f, base), /no valid forge-understand-map/, 'a UNC map path is never probed')
+    } finally { r.done() }
   })
 })
 

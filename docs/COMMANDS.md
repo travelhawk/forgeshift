@@ -34,7 +34,7 @@ agents run, on which model and effort, and how results combine — so it is repr
 | Review manual work before shipping | `/forge:deep-review` |
 | Before first public deploy | `/forge:harden` |
 | Release | `/forge:ship v0.2.0` |
-| Understand code you did not write · what changed since X | `/forge:understand [question]` · `/forge:understand since main~20` |
+| Understand code you did not write · what changed since X · a snapshot for the repo | `/forge:understand [question]` · `/forge:understand since main~20` · `/forge:understand share` |
 | Hard architecture decision (decides, builds nothing) | `/forge:decision-panel <brief>` |
 | Session end · a run died mid-way | `/forge:status` · `/forge:status resume` |
 | After a milestone | `/forge:retro` |
