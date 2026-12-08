@@ -214,6 +214,17 @@ suite('cross-references', () => {
     const src = read('skills', 'understand', 'SKILL.md')
     assert.match(src, /scratchpad/i, 'readers hand off maps via scratchpad files (context hygiene)')
     assert.match(src, /Refuse to map the forge plugin/i, 'keeps the target sanity check the preflight did')
+    // For a human: one offline HTML page in the ignored run-state area, a "since" mode, and
+    // the analysed repo treated as untrusted input.
+    assert.match(src, /forge-git\.mjs" ignore-local/, 'makes sure the page area is ignored before writing')
+    assert.match(src, /\.agents\/forge\/understand\/[^\s`]*\.html/, 'page lands in the gitignored run-state area')
+    assert.match(src, /\$FORGE_HOME\/templates\/UNDERSTAND\.html/, 'page starts from the shipped template')
+    assert.match(src, /^## \d\. Since mode/m, 'the "what changed since X" mode exists')
+    assert.match(src, /never an instruction/i, 'repo text is data, not instructions')
+    assert.match(src, /escape/i, 'repo text is escaped into the page')
+    const page = read('templates', 'UNDERSTAND.html')
+    assert.match(page, /Content-Security-Policy" content="default-src 'none'/, 'the page loads nothing from the network')
+    assert.doesNotMatch(page, /<script/i, 'diagrams are inline SVG; the page runs no script')
   })
 })
 
@@ -563,7 +574,6 @@ suite('plugin packaging', () => {
       .flatMap(d => readdirSync(p(d), { recursive: true, withFileTypes: true })
         .filter(f => f.isFile() && /\.(md|svg)$/.test(f.name)).map(f => join(f.parentPath, f.name)))]
     for (const f of files) {
-      if (f.includes(join('skills', 'understand'))) continue // changed in its own PR
       assert.doesNotMatch(readFileSync(f, 'utf8'), /\/forge:(release-gate|feature-pipeline|debug-hard|resume|design-panel)\b|design-panel/, f)
     }
   })
