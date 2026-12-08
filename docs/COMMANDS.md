@@ -21,7 +21,7 @@ agents run, on which model and effort, and how results combine — so it is repr
 
 **One feature → `/forge:feature`. New ideas → `/forge:next`. An already-spec'd backlog →
 `/forge:build`.** The `feature-pipeline` workflow is the engine `/forge:build` drives; the
-`release-gate` workflow runs inside `/forge:ship`. Neither has its own command.
+`release-gate` workflow runs inside `/forge:ship`. Neither has its own skill.
 
 | Situation | Command |
 |---|---|

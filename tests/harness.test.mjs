@@ -527,8 +527,8 @@ suite('plugin packaging', () => {
   })
 
   test('each workflow is fired by a skill by $FORGE_HOME scriptPath', () => {
-    // Plugins do not auto-register workflows/*.js as commands — a skill is what keeps each
-    // workflow reachable: its own launcher, or the lane that drives it.
+    // Codex and OpenCode never see workflows/*.js as commands (Claude Code 2.1.337 lists them),
+    // so a skill keeps each workflow reachable: its own launcher, or the lane that drives it.
     for (const [wf, skill] of [['deep-review', 'deep-review'], ['decision-panel', 'decision-panel'], ['feature-pipeline', 'build'], ['release-gate', 'ship']]) {
       assert.ok(skills.includes(skill), `${skill} skill exists`)
       const src = read('skills', skill, 'SKILL.md')
