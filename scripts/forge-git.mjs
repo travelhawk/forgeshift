@@ -21,10 +21,20 @@
 //     (e.g. by .gitignore) -> no change. Otherwise appends <path> to the repo's local
 //     `.git/info/exclude`, which never touches the product's tracked files. Safe to run
 //     any number of times.
+//   node scripts/forge-git.mjs since-base <commit|tag|branch|YYYY-MM-DD>
+//     -> BASE=<sha>   COMMITS=<n>   DIRTY=yes|no
+//     The base /forge:understand since explains changes from. A ref -> its merge-base with
+//     HEAD (a branch that moved on never shows its own commits as reversed changes). A date
+//     -> the last first-parent commit before 00:00 that day. Anything else, or no commits
+//     and no uncommitted changes since the base, exits 1 with a message. Reads an untrusted
+//     repo: fsmonitor is off and Windows never runs a git.exe from the current folder.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+
+// Windows: CreateProcess would otherwise try ./git.exe of the repo being read before PATH.
+process.env.NoDefaultCurrentDirectoryInExePath = '1'
 
 function git(cwd, args, { allowFail = false } = {}) {
   // A long history overflows the default 1 MiB stdout buffer (ENOBUFS).
@@ -85,6 +95,29 @@ export function mergeState(cwd, branch, baseline) {
   return { state, merges: merges.map(m => m.sha) }
 }
 
+// Base commit for "what changed since <input>" — see since-base in the header.
+export function sinceBase(cwd, input) {
+  const g = (args, opts) => git(cwd, ['-c', 'core.fsmonitor=false', ...args], opts)
+  const fail = msg => { throw new Error(`forge-git: ${msg}`) }
+  if (!input || input.startsWith('-') || /[\r\n]/.test(input)) fail(`not a commit, tag, branch or date: ${JSON.stringify(input)}`)
+  let base
+  if (/^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    if (Number.isNaN(Date.parse(input))) fail(`not a valid date: ${input}`)
+    base = g(['rev-list', '-1', '--first-parent', `--before=${input} 00:00`, 'HEAD']).out
+    if (!base) fail(`no commit before ${input}`)
+  } else {
+    const sha = g(['rev-parse', '--verify', '--quiet', '--end-of-options', `${input}^{commit}`], { allowFail: true }).out
+    if (!/^[0-9a-f]{40,64}$/.test(sha)) fail(`not a commit, tag, branch or date: ${input}`)
+    const mb = g(['merge-base', sha, 'HEAD'], { allowFail: true })
+    if (mb.status !== 0) fail(`${input} shares no history with HEAD`)
+    base = mb.out
+  }
+  const commits = Number(g(['rev-list', '--count', `${base}..HEAD`]).out)
+  const dirty = g(['status', '--porcelain']).out !== ''
+  if (!commits && !dirty) fail(`nothing changed since ${input}`)
+  return { base, commits, dirty }
+}
+
 // Make git ignore <path> (default `.agents/forge/`) without touching tracked files.
 export function ignoreLocal(cwd, path = '.agents/forge/') {
   if (!path || /[\r\n]/.test(path) || path.startsWith('#') || path.startsWith('!')) {
@@ -106,10 +139,15 @@ function main([sub, ...args]) {
     const { state, merges } = mergeState(cwd, args[0], args[1])
     console.log(`STATE=${state}`)
     console.log(`MERGES=${merges.join(',')}`)
+  } else if (sub === 'since-base' && args.length === 1) {
+    const { base, commits, dirty } = sinceBase(cwd, args[0])
+    console.log(`BASE=${base}`)
+    console.log(`COMMITS=${commits}`)
+    console.log(`DIRTY=${dirty ? 'yes' : 'no'}`)
   } else if (sub === 'ignore-local') {
     console.log(`IGNORED=${ignoreLocal(cwd, args[0])}`)
   } else {
-    console.error('usage: forge-git.mjs {merge-state <feature-branch> [<baseline_sha>] | ignore-local [<path>]}')
+    console.error('usage: forge-git.mjs {merge-state <feature-branch> [<baseline_sha>] | ignore-local [<path>] | since-base <ref|date>}')
     process.exit(2)
   }
 }

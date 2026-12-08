@@ -4,7 +4,7 @@
 <html lang="{{LANG}}">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{TITLE}}</title>
 <style>
@@ -33,7 +33,9 @@
 <p class="meta">{{REPO}} · {{COMMIT}} · {{DATE}} · {{MODE}}</p>
 
 <!-- One <section> per page section, in the order the skill lists. Diagram pattern: one box
-     per node with a <title> naming its file, one arrow per edge; boxes in rows, ~12 at most.
+     per node, one arrow per edge; boxes in rows, ~12 at most, 30+ px apart.
+     Edge labels sit beside their arrow, never across it or a box. The caption names every
+     box's file or function in plain text; the <title> tooltip only repeats it.
 <figure>
   <svg class="diagram" viewBox="0 0 520 120" role="img" aria-label="...">
     <g><title>src/app.ts</title><rect x="10" y="40" width="140" height="44"/><text x="80" y="62">Web UI</text></g>

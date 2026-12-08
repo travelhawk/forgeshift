@@ -223,7 +223,10 @@ suite('cross-references', () => {
     assert.match(src, /never an instruction/i, 'repo text is data, not instructions')
     assert.match(src, /escape/i, 'repo text is escaped into the page')
     const page = read('templates', 'UNDERSTAND.html')
-    assert.match(page, /Content-Security-Policy" content="default-src 'none'/, 'the page loads nothing from the network')
+    assert.match(src, /forge-git\.mjs" since-base/, 'since resolves its base by script, never by hand')
+    assert.match(src, /rev-parse --show-toplevel[\s\S]*check-ignore -q/, 'saved at the repo root and proven ignored, also from a subfolder')
+    assert.match(src, /--no-ext-diff --no-textconv/, 'git reads of the untrusted repo run no repo-configured programs')
+    assert.match(page, /Content-Security-Policy" content="default-src 'none'[^"]*form-action 'none'; base-uri 'none'"/, 'the page loads nothing and submits nowhere')
     assert.doesNotMatch(page, /<script/i, 'diagrams are inline SVG; the page runs no script')
   })
 })
@@ -1228,6 +1231,35 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
       assert.match(sub('.state/run/'), /^IGNORED=added$/m)
       assert.match(sub('.state/run/'), /^IGNORED=already$/m, 'idempotent from a subdirectory')
     } finally { r.done() }
+  })
+
+  test('since-base: ref -> merge-base, date -> first-parent before midnight, junk and empty ranges fail', async () => {
+    const { sinceBase } = await import('../scripts/forge-git.mjs')
+    assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, '1', 'Windows never runs a git.exe from the analysed repo')
+    const dir = mkdtempSync(join(tmpdir(), 'forge-since-'))
+    const g = (date, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe',
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }).trim()
+    const commit = (date, file) => { writeFileSync(join(dir, file), file); g(date, 'add', '.'); g(date, 'commit', '-q', '-m', file); return g(date, 'rev-parse', 'HEAD') }
+    try {
+      g('', 'init', '-q', '-b', 'main')
+      g('', 'config', 'user.name', 't'); g('', 'config', 'user.email', 't@t'); g('', 'config', 'commit.gpgsign', 'false')
+      const c1 = commit('2026-01-01T10:00:00', 'c1')
+      g('', 'checkout', '-q', '-b', 'side'); commit('2026-01-02T10:00:00', 's1')
+      g('', 'checkout', '-q', '-b', 'feat', c1); const f1 = commit('2026-01-02T11:00:00', 'f1')
+      g('', 'checkout', '-q', 'main'); const c2 = commit('2026-01-03T10:00:00', 'c2')
+      g('2026-01-04T10:00:00', 'merge', '-q', '--no-ff', '--no-edit', 'side')
+      assert.deepEqual(sinceBase(dir, 'feat'), { base: c1, commits: 3, dirty: false }, 'a branch that moved on: its merge-base, not its tip')
+      assert.notEqual(sinceBase(dir, 'feat').base, f1)
+      assert.equal(sinceBase(dir, '2026-01-03').base, c1, 'the side commit of 01-02 is not on the first-parent line')
+      assert.equal(sinceBase(dir, '2026-01-04').base, c2, 'cut at 00:00: the merge of 01-04 10:00 is after')
+      for (const bad of ['banana', '-x', '2026-13-45', '2025-12-31', '', 'HEAD'])
+        assert.throws(() => sinceBase(dir, bad), /forge-git: /, `${JSON.stringify(bad)} fails`)
+      writeFileSync(join(dir, 'c1'), 'edited')
+      assert.deepEqual(sinceBase(dir, 'HEAD'), { base: g('', 'rev-parse', 'HEAD'), commits: 0, dirty: true }, 'uncommitted changes alone are something to explain')
+      const out = execFileSync(process.execPath, [p('scripts', 'forge-git.mjs'), 'since-base', 'feat'], { cwd: dir, encoding: 'utf8' })
+      assert.match(out, new RegExp(`^BASE=${c1}\\nCOMMITS=3\\nDIRTY=yes$`, 'm'), 'CLI prints KEY=VALUE lines')
+      assert.throws(() => execFileSync(process.execPath, [p('scripts', 'forge-git.mjs'), 'since-base', 'banana'], { cwd: dir, stdio: 'pipe' }), 'CLI exits non-zero')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
   })
 
   test('build and resume call the script instead of doing the git work themselves', () => {
