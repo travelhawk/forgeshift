@@ -1271,6 +1271,83 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
   })
 })
 
+// /forge:understand pages carry evidence and a component map; checking them has one answer.
+suite('understand-page.mjs: evidence, previous page, touched components', () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-understand-'))
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    g('init', '-q', '-b', 'main')
+    g('config', 'user.name', 't'); g('config', 'user.email', 't@t'); g('config', 'commit.gpgsign', 'false')
+    mkdirSync(join(dir, 'src', 'api'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'api', 'server.js'), 'const x = 1\nexport function listen() {}\n')
+    writeFileSync(join(dir, 'src', 'store.js'), 'export const save = 1\n')
+    g('add', '.'); g('commit', '-q', '-m', 'base')
+    const page = (map, svg, extra = '') => {
+      const json = JSON.stringify(map).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+      return `<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body>
+<!-- example: <g class="n svc"><title>nope.js:9</title></g> --><svg class="diagram">${svg}</svg>${extra}
+<template id="forge-understand-map">${json}</template></body></html>`
+    }
+    return { dir, g, page, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  test('check: real refs pass; missing files, lines, symbols, escapes and evidence-free boxes fail', async () => {
+    const { checkPage } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      const head = r.g('rev-parse', 'HEAD')
+      const map = { commit: head, components: { API: ['src/api/'], Store: ['src/store.js'] } }
+      const good = '<g class="n svc"><title>src/api/server.js:2 listen</title><rect/></g><path class="e" d="M0 0"><title>src/store.js:1</title></path>' +
+        '<g class="n ext unverified"><title>gone.js:1</title></g><g class="n ui key"><rect/></g>'
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page(map, good))
+      assert.deepEqual(checkPage(r.dir, f), { errors: [], unverified: [], refs: 2 }, 'marked-unverified boxes, legend keys and commented examples are skipped')
+      writeFileSync(f, r.page({ ...map, components: { API: ['src/api/', 'src/missing.js'] } },
+        good + '<g class="n svc"><title>src/api/server.js:99</title></g><g class="n svc"><title>src/api/server.js nolisten</title></g>' +
+        '<g class="n svc"><title>../outside.js</title></g><g class="n job"><rect/></g>', '<!--><script>x</script><!-- y -->'))
+      const res = checkPage(r.dir, f)
+      assert.deepEqual(res.unverified, ['map API: src/missing.js', 'src/api/server.js:99', 'src/api/server.js nolisten', '../outside.js'])
+      assert.ok(res.errors.some(e => /box without evidence/.test(e)), 'a box with no <title> is an error')
+      assert.ok(res.errors.some(e => /forbidden <script>/.test(e)), '<!--> closes at once: the script behind it is found')
+      writeFileSync(f, r.page({ commit: 'HEAD~1', components: {} }, good))
+      assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), 'a stored commit that is not plain hex is no map')
+      assert.throws(() => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'check', f], { cwd: r.dir, stdio: 'pipe' }), 'CLI exits non-zero')
+    } finally { r.done() }
+  })
+
+  test('prev: newest page, commits behind; an unknown stored commit offers no since view', async () => {
+    const r = setup()
+    try {
+      const run = () => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'prev'], { cwd: r.dir, encoding: 'utf8' })
+      assert.match(run(), /^PAGE=$/m, 'no earlier page')
+      const old = r.g('rev-parse', 'HEAD')
+      writeFileSync(join(r.dir, 'src', 'store.js'), 'export const save = 2\n'); r.g('commit', '-qam', 'two')
+      const dir = join(r.dir, '.agents', 'forge', 'understand'); mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'a.html'), r.page({ commit: old, date: '2026-01-01', components: {} }, ''))
+      assert.match(run(), new RegExp(`PAGE=.*a\\.html\\nCOMMIT=${old}\\nBEHIND=1\\nDATE=2026-01-01`))
+      writeFileSync(join(dir, 'b.html'), r.page({ commit: 'f'.repeat(40), components: {} }, ''))
+      assert.match(run(), /PAGE=.*b\.html\nCOMMIT=\nBEHIND=\n/, 'newest page wins; a commit unknown here is not offered')
+    } finally { r.done() }
+  })
+
+  test('touched: changed components, gone components and unmapped files since a base', async () => {
+    const { touched } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      const base = r.g('rev-parse', 'HEAD')
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page({ commit: base, components: { API: ['src/api/'], Store: ['src/store.js'] } }, ''))
+      r.g('rm', '-q', 'src/store.js'); r.g('commit', '-qm', 'drop store')
+      writeFileSync(join(r.dir, 'src', 'api', 'server.js'), 'changed\n')
+      writeFileSync(join(r.dir, 'src', 'new.js'), 'new\n')
+      assert.deepEqual(touched(r.dir, f, base), {
+        changed: [{ name: 'API', n: 1 }, { name: 'Store', n: 1 }], gone: ['Store'], unmapped: ['p.html', 'src/new.js'],
+      })
+      assert.throws(() => touched(r.dir, f, 'main; rm -rf'), /not a full commit sha/)
+    } finally { r.done() }
+  })
+})
+
 // A builder reads its own diff from inside its worktree, where HEAD is its branch:
 // `git diff --merge-base HEAD <branch>` is empty there, so the surface check never fired.
 // BASE from new-build shows the builder's commits from the worktree and the target repo
