@@ -154,9 +154,9 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
 
 Checkout is `$FORGE_HOME`: the adopted commits are live. **A marketplace-cache install** gets
 only the diff of each adopted commit, never whole files:
-`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`, plus a
-copy of `evals/bench/DECISIONS.md`. Say plainly that the next plugin update overwrites them,
-which makes the §7 PR the only durable path. Rejected and unproven changes are never applied.
+`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`, plus the
+`evals/bench/DECISIONS.md` lines its copy lacks (append, never overwrite). Say plainly that
+the next plugin update overwrites them, which makes the §7 PR the only durable path. Rejected and unproven changes are never applied.
 Unverified items not in `DECISIONS.md` get one line each in the closing report so the next
 retro does not re-propose them.
 
@@ -165,9 +165,11 @@ retro does not re-propose them.
 Forge improves as a swarm: each user's retro fixes their own install, the good fixes flow back
 as PRs, the repo owner decides what merges. **Informed consent — show before asking:**
 
-- **Exactly what would be sent:** the diff of the approved changes and the draft PR body. This
-  is ALL that leaves the machine — never the session, never product code. Evidence lines can
-  name the user's product; **offer to redact product-identifying details**.
+- **Exactly what would be sent:** the full diff of every commit this retro made
+  (`git diff <sha-before-the-retro>..HEAD` in the checkout): adopted changes, every new bench
+  case and every log line, rejected ones included, plus the draft PR body, into a repo that
+  may be public. This is ALL that leaves the machine — never the session, never product code.
+  Evidence lines can name the user's product; **offer to redact product-identifying details**.
 - **Where it goes:** the upstream repo URL and its maintainer, plus anyone with repo access.
 - **What gets created:** collaborators push a branch upstream; anyone else gets a fork
   `<their-login>/<repo>` created in **their own GitHub account** (server-side, free, private if

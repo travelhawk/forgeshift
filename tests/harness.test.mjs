@@ -783,6 +783,8 @@ suite('retro swarm loop', () => {
     assert.match(src, /git status --porcelain`\s+empty/, 'the change starts from a clean tree, so the bench measures only it')
     assert.match(src, /cherry-pick every commit\s+this retro made/, 'cases and log lines travel upstream with the change')
     assert.match(src, /never whole files/, 'a cache install gets the diff, not overwritten files')
+    assert.match(src, /append, never overwrite/, 'the cache keeps its own decisions history')
+    assert.match(src, /full diff of every commit this retro made/, 'consent covers cases and log lines, not only adopted changes')
   })
 })
 
