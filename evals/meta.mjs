@@ -91,6 +91,7 @@ export function loadScenarios(root, base) {
   const refs = [base]
   for (const r of ['origin/main', 'main']) { try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ } }
   for (const ref of refs) {
+    try { git(root, 'cat-file', '-e', `${ref}:${META_DIR}`) } catch { continue } // nothing to protect there yet
     if (changedSince(root, ref, META_DIR).length) throw new Error(`candidate modifies the meta holdout (${META_DIR}) vs ${ref.slice(0, 10)}`)
   }
   const names = git(root, 'ls-tree', '--name-only', `${base}:${META_DIR}`).split('\n').filter(f => f.endsWith('.json')).sort()
