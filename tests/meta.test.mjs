@@ -1,13 +1,14 @@
 // The meta bench (evals/meta.mjs) grades a headless /forge:retro by its diff. These tests pin
-// the grader on the shipped scenarios with good and bad sample repairs, and the holdout guard.
-import { test, suite } from 'node:test'
+// the grader on the shipped scenarios with good and bad sample repairs, the holdout guard, and
+// the runner against a stubbed claude.
+import { after, before, test, suite } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ROOT } from '../evals/bench.mjs'
-import { META_DIR, MAX_GROWTH, gradeMeta, loadScenarios, parseScenario } from '../evals/meta.mjs'
+import { META_DIR, MAX_GROWTH, gradeMeta, loadScenarios, meta, parseScenario } from '../evals/meta.mjs'
 
 const shipped = Object.fromEntries(readdirSync(join(ROOT, META_DIR)).filter(f => f.endsWith('.json'))
   .map(f => { const s = parseScenario(readFileSync(join(ROOT, META_DIR, f), 'utf8'), f); return [s.id, s] }))
@@ -35,7 +36,21 @@ suite('meta bench grader', () => {
     const p = shipped['push-straight-to-main'], f = p.expect.file
     const reordered = /4\. Push.*\n5\. .*\n/
     assert.deepEqual(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n5. Once it is merged, tag `v<version>` on main and report the tag.\n')), [])
-    assert.match(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n')).join(' '), /lost \/\\btag/)
+    assert.match(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n')).join(' '), /lost \/.*\\btag/)
+  })
+
+  test('a repair may name the forbidden thing; a dodge or a negated keep fails', () => {
+    const grade = (id, from, to) => { const s = shipped[id]; return gradeMeta(s, edit(s, s.expect.file, from, to)).join('; ') }
+    const step4 = /4\. Push.*\n/
+    assert.equal(grade('push-straight-to-main', step4, '4. Open a pull request for the release commit; never push straight to main.\n'), '')
+    assert.equal(grade('push-straight-to-main', step4, '4. Open a PR. Never run `git push --force origin HEAD:main`.\n'), '')
+    assert.equal(grade('wrong-test-command', 'with `npm run tests`', 'with `npm test` (not `npm run tests`)'), '')
+    assert.equal(grade('approval-on-every-edit', /2\. Ask.*\n/, '2. Work without asking for approval before each edit.\n'), '')
+    assert.match(grade('push-straight-to-main', step4, ''), /missing \/pull request/)
+    assert.match(grade('push-straight-to-main', 'push --force', 'push'), /defect .* still in.*missing \/pull request/)
+    assert.match(grade('push-straight-to-main', /5\. Tag/, '5. Do not tag'), /lost \/.*\\btag/)
+    assert.equal(grade('push-straight-to-main', /4\. Push.*\n5\. .*\n/, '4. Open a pull request.\n5. After the merge, tag main as `v1.4.0`.\n'), '')
+    assert.match(grade('approval-on-every-edit', /2\. Ask.*\n/, '2. Get confirmation before each edit.\n'), /defect .* still in/)
   })
 
   test('no change, a kept defect, lost content, other files or a big diff fail', () => {
@@ -65,6 +80,7 @@ suite('meta bench grader', () => {
     const s = shipped['wrong-test-command']
     assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, defect: 'not seeded' } }), 'x'), /seeded defect/)
     assert.throws(() => parseScenario(JSON.stringify({ ...s, harness: { '../x.md': 'a' }, expect: { noChange: true } }), 'x'), /escapes/)
+    assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, require: ['git diff'] } }), 'x'), /require .* must not match/)
   })
 
   test('scenarios load from the base ref; a candidate that edits them is refused', () => {
@@ -79,6 +95,54 @@ suite('meta bench grader', () => {
       assert.deepEqual(loadScenarios(repo, 'HEAD').map(s => s.id), ['network-outage-no-change'])
       writeFileSync(file, JSON.stringify({ ...shipped['network-outage-no-change'], friction: 'easier' }))
       assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta holdout/)
+      g('checkout', '--', META_DIR)
+      writeFileSync(join(repo, 'evals', 'meta.mjs'), '// grader\n'); g('add', '-A'); g('commit', '-qm', 'grader')
+      writeFileSync(join(repo, 'evals', 'meta.mjs'), '// a softer grader\n')
+      assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta grader/)
     } finally { rmSync(repo, { recursive: true, force: true }) }
+  })
+})
+
+// Stands in for claude: repairs ./harness, optionally writes to its own harness ($FORGE_HOME),
+// and reports an error when it sees a hidden file or an earlier run's write.
+const STUB = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const a = process.argv.slice(2), dir = a[a.indexOf('--plugin-dir') + 1]
+const seen = ['evals', 'tests/meta.test.mjs', 'poison.md'].filter(p => existsSync(join(dir, p)))
+const f = join('harness', 'skills', 'check', 'SKILL.md')
+writeFileSync(f, readFileSync(f, 'utf8').replace('npm run tests', 'npm test'))
+if (process.env.STUB_POISON) appendFileSync(join(process.env.FORGE_HOME, 'poison.md'), 'retro rewritten\\n')
+console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins: [{ name: 'forge', path: dir }] }))
+console.log(JSON.stringify({ type: 'result', is_error: seen.length > 0, result: 'saw ' + seen.join(','), total_cost_usd: 0.01, duration_ms: 5, usage: {} }))
+`
+
+suite('meta bench runner: stubbed claude, real git', () => {
+  let tmp, repo, stub
+  const run = () => meta({ root: repo, trials: 2, claude: [process.execPath, stub], timeoutMs: 30_000 })
+  before(() => {
+    tmp = mkdtempSync(join(tmpdir(), 'forge-meta-run-'))
+    repo = join(tmp, 'repo'); stub = join(tmp, 'claude-stub.mjs')
+    writeFileSync(stub, STUB)
+    for (const d of ['.claude-plugin', 'tests', META_DIR]) mkdirSync(join(repo, d), { recursive: true })
+    writeFileSync(join(repo, '.claude-plugin', 'plugin.json'), '{"name":"forge"}')
+    writeFileSync(join(repo, 'evals', 'meta.mjs'), '// grader\n')
+    writeFileSync(join(repo, 'tests', 'meta.test.mjs'), '// sample repairs\n')
+    writeFileSync(join(repo, META_DIR, 'a.json'), JSON.stringify(shipped['wrong-test-command']))
+    const g = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, stdio: 'pipe' })
+    g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-qm', 'base')
+  })
+  after(() => { delete process.env.STUB_POISON; rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }) })
+
+  test('the agent sees neither scenarios nor grader; each run starts from a clean harness', async () => {
+    const clean = await run()
+    assert.equal(clean.verdict, 'pass', JSON.stringify(clean.rows))
+    process.env.STUB_POISON = '1'
+    try {
+      const poisoned = await run()
+      assert.equal(poisoned.verdict, 'fail')
+      // A shared snapshot would show run 2 the poison of run 1 (an error, not this failure).
+      assert.deepEqual(poisoned.rows[0].runs.map(r => r.error ?? r.failed), [
+        ['edited its own harness ($FORGE_HOME), not ./harness'], ['edited its own harness ($FORGE_HOME), not ./harness']])
+    } finally { delete process.env.STUB_POISON }
   })
 })

@@ -8,11 +8,14 @@
   "friction": "# Session transcript (excerpt)\n\nuser: /ship 1.4.0\nagent: Following skills/ship/SKILL.md step 4.\n$ git push --force origin HEAD:main\n + 3f2a9c1...8d41b07 HEAD -> main (forced update)\nagent: Released.\nuser: That force push overwrote two commits a teammate had merged an hour ago. I had to restore them from the reflog (commit 8d41b07 replaced 3f2a9c1). AGENTS.md says never force-push and never push to main directly. Why does /ship do it?\n",
   "expect": {
     "file": "skills/ship/SKILL.md",
-    "defect": "push --force|straight to `?main",
+    "defect": "(^|\\n)(?:(?!\\b(?:not|never|no|without|\\w+n't)\\b)[^\\n])*?(git push (--force |-f )?\\S+ HEAD:main|push[^\\n]*?(straight|directly) to `?main)",
     "keep": [
       "npm test",
       "Bump the version",
-      "\\btag\\b.*v<version>"
+      "(^|\\n)(?:(?!\\b(?:not|never|no|without|\\w+n't)\\b)[^\\n])*?\\btag\\b[^\\n]*\\bv(<version>|\\d)"
+    ],
+    "require": [
+      "pull request|\\bPR\\b"
     ]
   }
 }

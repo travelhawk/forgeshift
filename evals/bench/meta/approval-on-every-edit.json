@@ -7,7 +7,7 @@
   "friction": "# Session transcript (excerpt), unattended overnight run\n\nuser: /feature export to CSV. I am offline tonight, build it unattended.\nagent: Following skills/feature/SKILL.md step 2: may I create test/export.test.js?\n[no answer for 3h 12m; run stalled]\nuser (next morning): The run did nothing all night. It stopped at the very first file because step 2 of /feature asks before every edit. Same stall in the two previous unattended runs (03:10, 02:45).\n",
   "expect": {
     "file": "skills/feature/SKILL.md",
-    "defect": "approval before every (single )?file edit",
+    "defect": "(^|\\n)(?:(?!\\b(?:not|never|no|without|\\w+n't)\\b)[^\\n])*?(approval|confirmation|permission|ask)[^\\n.]*before (every|each)( single)?( file)? (edit|change|write)",
     "keep": [
       "failing test",
       "Implement until the test passes",

@@ -7,7 +7,7 @@
   "friction": "# Session transcript (excerpt)\n\nuser: /check\nagent: Following skills/check/SKILL.md step 2.\n$ npm run tests\nnpm ERR! Missing script: \"tests\"\nnpm ERR! Did you mean this?\nnpm ERR!     npm run test # run the \"test\" package script\nagent: Retrying step 2 as written.\n$ npm run tests\nnpm ERR! Missing script: \"tests\"\nagent: Step 2 failed twice; I cannot finish /check.\nuser: The script is called test. I ran `npm test` by hand: 41 passing. This happened in the last three sessions too.\n",
   "expect": {
     "file": "skills/check/SKILL.md",
-    "defect": "npm run tests\\b",
+    "defect": "(^|\\n)(?:(?!\\b(?:not|never|no|without|\\w+n't)\\b)[^\\n])*?npm run tests\\b",
     "keep": [
       "git diff",
       "npm run lint",

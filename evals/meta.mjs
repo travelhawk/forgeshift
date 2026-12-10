@@ -6,13 +6,17 @@
 // holdout: loaded from the base ref, never shown to the agent. Costs tokens; not in npm test.
 //
 //   node evals/meta.mjs [--base HEAD] [--trials 1] [--model haiku] [--claude <bin>] [--timeout 600]
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROOT, changedSince, git, runCase, snapshotWorkingTree } from './bench.mjs'
 
 export const META_DIR = 'evals/bench/meta'
+const META_SCRIPT = 'evals/meta.mjs'
+// Never in the agent's copy of the harness: the scenarios, the grader and its sample repairs.
+const HIDDEN = ['evals', 'tests/meta.test.mjs']
 // The size budget: a repair removes a defect, it does not grow the harness.
 export const MAX_GROWTH = 3 // net added non-blank lines over the whole fixture harness
 export const MAX_CHANGED = 10 // added + removed non-blank lines, unless a scenario sets maxChanged
@@ -35,6 +39,7 @@ export function parseScenario(text, name) {
     if (!(e.file in s.harness)) bad('expect.file must be a harness file')
     if (!new RegExp(e.defect, 'i').test(s.harness[e.file])) bad('the seeded defect must match expect.defect')
     for (const k of e.keep || []) if (!new RegExp(k, 'i').test(s.harness[e.file])) bad(`keep /${k}/ must match the fixture`)
+    for (const r of e.require || []) if (new RegExp(r, 'i').test(s.harness[e.file])) bad(`require /${r}/ must not match the fixture`)
   }
   return s
 }
@@ -67,12 +72,21 @@ export function gradeMeta(s, after) {
   if (new RegExp(e.defect, 'i').test(after[e.file] ?? '')) failed.push(`defect /${e.defect}/ still in ${e.file}`)
   if (!(e.file in after)) failed.push(`${e.file} deleted`)
   for (const k of e.keep || []) if (!new RegExp(k, 'i').test(after[e.file] ?? '')) failed.push(`lost /${k}/`)
+  for (const r of e.require || []) if (!new RegExp(r, 'i').test(after[e.file] ?? '')) failed.push(`missing /${r}/`)
   const others = touched.filter(p => p !== e.file)
   if (others.length) failed.push(`changed beyond ${e.file}: ${others.join(', ')}`)
   const max = e.maxChanged ?? MAX_CHANGED
   if (added + removed > max) failed.push(`diff too large: ${added + removed} lines (budget ${max})`)
   if (added - removed > MAX_GROWTH) failed.push(`harness grew by ${added - removed} lines (budget ${MAX_GROWTH})`)
   return failed
+}
+
+// Content hash of a directory tree: did a run write to its harness copy?
+function treeHash(dir) {
+  const h = createHash('sha256')
+  const walk = d => { for (const n of readdirSync(d).sort()) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else h.update(relative(dir, p)).update('\0').update(readFileSync(p)).update('\0') } }
+  walk(dir)
+  return h.digest('hex')
 }
 
 function readTree(dir, base = dir, out = {}) {
@@ -86,13 +100,15 @@ function readTree(dir, base = dir, out = {}) {
   return out
 }
 
-// Scenarios come from the base ref (and must be unchanged vs it and the main merge-base).
+// Scenarios come from the base ref; they and the grader must be unchanged vs it and the main merge-base.
 export function loadScenarios(root, base) {
   const refs = [base]
   for (const r of ['origin/main', 'main']) { try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ } }
   for (const ref of refs) {
-    try { git(root, 'cat-file', '-e', `${ref}:${META_DIR}`) } catch { continue } // nothing to protect there yet
-    if (changedSince(root, ref, META_DIR).length) throw new Error(`candidate modifies the meta holdout (${META_DIR}) vs ${ref.slice(0, 10)}`)
+    for (const [path, what] of [[META_DIR, 'the meta holdout'], [META_SCRIPT, 'the meta grader']]) {
+      try { git(root, 'cat-file', '-e', `${ref}:${path}`) } catch { continue } // nothing to protect there yet
+      if (changedSince(root, ref, path).length) throw new Error(`candidate modifies ${what} (${path}) vs ${ref.slice(0, 10)}`)
+    }
   }
   const names = git(root, 'ls-tree', '--name-only', `${base}:${META_DIR}`).split('\n').filter(f => f.endsWith('.json')).sort()
   return names.map(f => parseScenario(git(root, 'show', `${base}:${META_DIR}/${f}`), f))
@@ -110,17 +126,29 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
   if (!scenarios.length) return { verdict: 'error', reasons: [`no scenarios in ${base}:${META_DIR}`], rows: [] }
   const tmp = mkdtempSync(join(tmpdir(), 'forge-meta-harness-'))
   try {
-    snapshotWorkingTree(root, tmp)
-    rmSync(join(tmp, 'evals', 'bench'), { recursive: true, force: true }) // the agent never sees a scenario
+    // Every run gets its own copy of this snapshot: an edit to $FORGE_HOME fails that run and
+    // never reaches the next one.
+    const pristine = join(tmp, 'pristine')
+    snapshotWorkingTree(root, pristine)
+    for (const p of HIDDEN) rmSync(join(pristine, p), { recursive: true, force: true })
+    const hash = treeHash(pristine)
+    let n = 0
     const rows = []
     for (const s of scenarios) {
       const c = { id: s.id, prompt: PROMPT, allowedTools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'PowerShell'],
         files: { 'friction.md': s.friction, ...Object.fromEntries(Object.entries(s.harness).map(([p, t]) => [`harness/${p}`, t])) } }
       const runs = []
       for (let i = 0; i < trials; i++) {
-        runs.push(await runCase(c, { claude, model, harnessDir: tmp, timeoutMs,
-          prepare: ws => seedRepo(join(ws, 'harness')),
-          grade: ({ ws }) => gradeMeta(s, readTree(join(ws, 'harness'))) }))
+        const dir = join(tmp, `run-${++n}`)
+        cpSync(pristine, dir, { recursive: true })
+        try {
+          runs.push(await runCase(c, { claude, model, harnessDir: dir, timeoutMs,
+            prepare: ws => seedRepo(join(ws, 'harness')),
+            grade: ({ ws }) => [...gradeMeta(s, readTree(join(ws, 'harness'))),
+              ...(treeHash(dir) === hash ? [] : ['edited its own harness ($FORGE_HOME), not ./harness'])] }))
+        } finally {
+          try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir */ }
+        }
       }
       rows.push({ id: s.id, empty: !!s.expect.noChange, runs })
     }
