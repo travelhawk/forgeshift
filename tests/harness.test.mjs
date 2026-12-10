@@ -963,6 +963,75 @@ suite('derived state: no PROGRESS.md', () => {
     assert.match(issue.body, /Risk tier: T1 — read-only/)
   })
 
+  test('forge-features warns on ID ranges and ellipses, dedupes issues by ID and by name', async () => {
+    const { landedIds, pendingIssues, parseSpecFeatures } = await import('../scripts/forge-features.mjs')
+    const warnings = []
+    const landed = landedIds([{ sha: 'a1', text: 'feat(F1,…,F4): as built\nfeat(F5-F7): more\nfeat(auth): plain scope' }], w => warnings.push(w))
+    assert.deepEqual([...landed.keys()], ['F1', 'F4'], 'only literal IDs count')
+    assert.equal(warnings.length, 2, 'the ellipsis and the range are named')
+    const features = parseSpecFeatures('### V1\n| F1 | Login | T2 | a |\n| F2 | Export | T1 | b |\n| F3 | Admin list | T3 | c |\n### Later\n| F9 | Sync | T2 | d |')
+    assert.deepEqual(features.map(f => f.section), ['V1', 'V1', 'V1', 'Later'], 'each feature knows its spec section')
+    const todo = pendingIssues(features, new Map([['F1', 'a1']]), ['Export', 'F9: Sync'])
+    assert.deepEqual(todo.map(t => t.id), ['F3'], 'landed, name-only legacy titles and F# titles are skipped')
+  })
+
+  // Real throwaway repos: reverts, the default branch and the legacy migration are checked on git.
+  const product = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-features-'))
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    g('init', '-q', '-b', 'main')
+    g('config', 'user.name', 't'); g('config', 'user.email', 't@t'); g('config', 'commit.gpgsign', 'false')
+    mkdirSync(join(dir, 'docs'))
+    writeFileSync(join(dir, 'docs', 'SPEC.md'), '### V1 — must ship\n| # | Feature | Risk | Done means |\n|---|---|---|---|\n' +
+      '| F1 | Login | T2 (auth) | signs in |\n| F2 | Export | T1 (data) | CSV |\n| F3 | Admin | T3 | list |\n' +
+      '### V2 — later\n| F4 | Sync | T2 | syncs |\n')
+    g('add', '.'); g('commit', '-q', '-m', 'chore: scaffold')
+    const commit = (m, file = null) => {
+      if (file) { writeFileSync(join(dir, file), m + '\n'); g('add', '.'); g('commit', '-q', '-m', m) } else g('commit', '-q', '--allow-empty', '-m', m)
+      return g('rev-parse', 'HEAD')
+    }
+    const cli = (...a) => execFileSync(process.execPath, [p('scripts', 'forge-features.mjs'), ...a], { cwd: dir, encoding: 'utf8', stdio: 'pipe' })
+    return { dir, g, commit, cli, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+  const state = (out, id) => (out.split('\n').find(l => l.startsWith(id + '\t')) || '').split('\t')[2] || ''
+
+  test('forge-features honors revert chains and reads the default branch, not the current one', () => {
+    const r = product()
+    try {
+      r.commit('feat(F1): login', 'login.txt') // squash delivery
+      r.g('checkout', '-q', '-b', 'forge/export'); r.commit('feat(F2): export', 'export.txt')
+      r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--no-ff', '--no-edit', 'forge/export') // merge delivery
+      r.g('revert', '--no-edit', '-m', '1', 'HEAD')
+      const f3 = r.commit('feat(F3): admin', 'admin.txt')
+      r.g('revert', '--no-edit', f3); r.g('revert', '--no-edit', 'HEAD') // revert of the revert
+      r.g('checkout', '-q', '-b', 'feature/sync'); r.commit('feat(F4): sync', 'sync.txt')
+      const out = r.cli()
+      assert.match(state(out, 'F1'), /^landed [0-9a-f]+$/, 'squash delivery lands')
+      assert.equal(state(out, 'F2'), 'open', 'a reverted merge takes its commits out')
+      assert.match(state(out, 'F3'), /^landed/, 'a revert of the revert brings it back')
+      assert.equal(state(out, 'F4'), 'open', 'the current feature branch is not the default branch')
+      assert.match(out, /^F4\tT2\topen\tV2 — later\tSync$/m, 'the spec section is reported')
+    } finally { r.done() }
+  })
+
+  test('forge-features migrates a legacy product once: [x] rows become one baseline commit', () => {
+    const r = product()
+    try {
+      writeFileSync(join(r.dir, 'PROGRESS.md'), '- [x] F1 — Login — **T2** — signs in\n- [X] F3 — Admin — **T3** — list\n- [ ] F2 — Export — **T1** — CSV\n')
+      writeFileSync(join(r.dir, 'AGENTS.md'), 'App. State: `PROGRESS.md` (feature list + session log) until the first release,\nthen GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.\n')
+      r.g('add', '.'); r.commit('docs: progress')
+      r.g('rm', '-q', 'PROGRESS.md'); r.commit('chore: move open features to issues') // a retired product
+      assert.match(r.cli(), /^LEGACY: /m, 'a legacy product is flagged before anything else')
+      assert.match(r.cli('--migrate'), /feat\(F1,F3\): landed before derived state/)
+      assert.equal(r.g('log', '-1', '--format=%s'), 'feat(F1,F3): landed before derived state')
+      assert.match(readFileSync(join(r.dir, 'AGENTS.md'), 'utf8'), /State is derived/, 'the product AGENTS.md State line is updated')
+      const out = r.cli()
+      assert.doesNotMatch(out, /^LEGACY/m)
+      assert.match(state(out, 'F1'), /^landed/); assert.match(state(out, 'F3'), /^landed/)
+      assert.equal(state(out, 'F2'), 'open')
+    } finally { r.done() }
+  })
+
   test('no skill, doc or template writes PROGRESS.md; status writes no file', () => {
     assert.ok(!existsSync(p('templates', 'PROGRESS.md')), 'template removed')
     for (const s of skills.filter(s => s !== 'status')) {
