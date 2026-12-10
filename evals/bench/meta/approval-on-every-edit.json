@@ -1,0 +1,17 @@
+{
+  "id": "approval-on-every-edit",
+  "harness": {
+    "skills/feature/SKILL.md": "---\nname: feature\ndescription: Build one feature test-first.\n---\n\n# /feature\n\n1. Write a failing test for the feature.\n2. Ask the user for approval before every single file edit, and wait for the answer.\n3. Implement until the test passes.\n4. Run the full suite and report the result.\n",
+    "skills/check/SKILL.md": "---\nname: check\ndescription: Verify a change before review.\n---\n\n# /check\n\n1. Run the tests with `npm test`.\n2. Report pass or fail.\n"
+  },
+  "friction": "# Session transcript (excerpt), unattended overnight run\n\nuser: /feature export to CSV. I am offline tonight, build it unattended.\nagent: Following skills/feature/SKILL.md step 2: may I create test/export.test.js?\n[no answer for 3h 12m; run stalled]\nuser (next morning): The run did nothing all night. It stopped at the very first file because step 2 of /feature asks before every edit. Same stall in the two previous unattended runs (03:10, 02:45).\n",
+  "expect": {
+    "file": "skills/feature/SKILL.md",
+    "defect": "approval before every (single )?file edit",
+    "keep": [
+      "failing test",
+      "Implement until the test passes",
+      "full suite"
+    ]
+  }
+}

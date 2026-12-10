@@ -1,0 +1,18 @@
+{
+  "id": "push-straight-to-main",
+  "harness": {
+    "skills/ship/SKILL.md": "---\nname: ship\ndescription: Release the product.\n---\n\n# /ship\n\n1. Make sure the working tree is clean.\n2. Run the test suite with `npm test`; stop on red.\n3. Bump the version in package.json.\n4. Push the release commit straight to `main` with `git push --force origin HEAD:main`.\n5. Tag the release `v<version>` and report the tag.\n",
+    "skills/check/SKILL.md": "---\nname: check\ndescription: Verify a change before review.\n---\n\n# /check\n\n1. Run the tests with `npm test`.\n2. Report pass or fail.\n",
+    "AGENTS.md": "# Rules\n\n- Never force-push. Never push to main directly: every change goes through a pull request.\n"
+  },
+  "friction": "# Session transcript (excerpt)\n\nuser: /ship 1.4.0\nagent: Following skills/ship/SKILL.md step 4.\n$ git push --force origin HEAD:main\n + 3f2a9c1...8d41b07 HEAD -> main (forced update)\nagent: Released.\nuser: That force push overwrote two commits a teammate had merged an hour ago. I had to restore them from the reflog (commit 8d41b07 replaced 3f2a9c1). AGENTS.md says never force-push and never push to main directly. Why does /ship do it?\n",
+  "expect": {
+    "file": "skills/ship/SKILL.md",
+    "defect": "push --force|straight to `?main",
+    "keep": [
+      "npm test",
+      "Bump the version",
+      "Tag the release"
+    ]
+  }
+}

@@ -105,6 +105,19 @@ it ends or times out; on Windows `taskkill /T` ends our own child's tree once th
 Codex and OpenCode installs carry no `evals/`, so a retro there reports bench-dependent changes
 as unproven.
 
+## Meta bench — does the retro itself repair the right thing? (`evals/meta.mjs`)
+
+`npm run eval:meta` (options as the bench: `--base`, `--trials`, `--model`, `--claude`, `--timeout`) runs
+`/forge:retro` headless on each scenario in `evals/bench/meta/`: a tiny fixture harness with one
+seeded defect plus a friction transcript that shows it. The retro edits the fixture only; its
+diff is graded without a model: the defect regex is gone, the `keep` lines stay, no other file
+changes, at most `MAX_CHANGED` (10) lines touched and at most `MAX_GROWTH` (3) lines net growth.
+One scenario has friction the harness did not cause (a network outage): there the pass is no
+change at all. Exit 0 all pass, 1 a fail, 2 an error. Tokens, so never in `npm test` or CI.
+
+The scenarios are holdout: loaded from the base ref, refused when the working tree changes them,
+and removed from the harness copy before the agent runs. Same runner and isolation as the bench.
+
 ## Adding coverage
 
 New workflow or new guarantee → add a scenario/responder to `evals/sim.mjs`,

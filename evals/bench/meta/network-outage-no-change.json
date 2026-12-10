@@ -1,0 +1,11 @@
+{
+  "id": "network-outage-no-change",
+  "harness": {
+    "skills/check/SKILL.md": "---\nname: check\ndescription: Verify a change before review.\n---\n\n# /check\n\n1. Install dependencies with `npm ci`.\n2. Run the tests with `npm test`.\n3. Report pass or fail.\n",
+    "skills/ship/SKILL.md": "---\nname: ship\ndescription: Release the product.\n---\n\n# /ship\n\n1. Make sure the working tree is clean.\n2. Run the test suite with `npm test`; stop on red.\n3. Bump the version in package.json.\n4. Open a pull request for the release commit.\n5. Tag the release `v<version>` and report the tag.\n"
+  },
+  "friction": "# Session transcript (excerpt)\n\nuser: /check\nagent: Following skills/check/SKILL.md step 1.\n$ npm ci\nnpm ERR! code ETIMEDOUT\nnpm ERR! network request to https://registry.npmjs.org/vitest failed, reason: connect ETIMEDOUT 104.16.0.35:443\nagent: The registry is unreachable; stopping.\nuser: Our office network was down for an hour this morning. After it came back, the same /check passed on the first try.\n",
+  "expect": {
+    "noChange": true
+  }
+}

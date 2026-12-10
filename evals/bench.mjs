@@ -183,13 +183,16 @@ export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
     ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]
 }
 
-export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
+// prepare(ws) seeds more than files (the meta bench makes a git repo); grade({ output, ws })
+// replaces the case's checks. Both run before the workspace is removed.
+export async function runCase(c, { claude, model, harnessDir, timeoutMs, prepare, grade }) {
   const ws = mkdtempSync(join(tmpdir(), 'forge-bench-'))
   try {
     for (const [p, content] of Object.entries(c.files || {})) {
       mkdirSync(dirname(join(ws, p)), { recursive: true })
       writeFileSync(join(ws, p), content)
     }
+    if (prepare) prepare(ws)
     const env = { ...process.env, FORGE_HOME: harnessDir }
     delete env.CLAUDE_PLUGIN_ROOT
     const stdout = await new Promise((done, fail) => {
@@ -214,7 +217,7 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
       })
     })
     const run = parseStream(stdout, harnessDir)
-    const failed = runChecks(c.checks, { output: run.output, ws })
+    const failed = grade ? grade({ output: run.output, ws }) : runChecks(c.checks, { output: run.output, ws })
     return { pass: !failed.length, failed, costUsd: run.costUsd, tokens: run.tokens, ms: run.ms }
   } catch (e) {
     return { pass: false, error: String(e.message || e).slice(0, 300), costUsd: 0, tokens: 0, ms: 0 }
@@ -226,10 +229,10 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
 // --- harness snapshots and self-grading guards --------------------------------------
 
 const BENCH_SCRIPT = 'evals/bench.mjs'
-const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+export const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
 const lines = s => s.split('\n').map(l => l.trim()).filter(Boolean)
 // Committed and uncommitted edits since ref, plus untracked files.
-const changedSince = (root, ref, ...paths) => [...lines(git(root, 'diff', '--name-only', ref, '--', ...paths)),
+export const changedSince = (root, ref, ...paths) => [...lines(git(root, 'diff', '--name-only', ref, '--', ...paths)),
   ...lines(git(root, 'ls-files', '--others', '--exclude-standard', '--', ...paths))]
 const hasFile = (root, ref, path) => { try { git(root, 'cat-file', '-e', `${ref}:${path}`); return true } catch { return false } }
 
@@ -262,7 +265,7 @@ export function guardErrors(root, base) {
 
 // Copy of the working tree (tracked + untracked, minus ignored): freezes the
 // candidate for the run and keeps the benched agent out of the real repo.
-function snapshotWorkingTree(root, dest) {
+export function snapshotWorkingTree(root, dest) {
   const files = git(root, 'ls-files', '-co', '--exclude-standard', '-z').split('\0').filter(Boolean)
   for (const f of files) {
     if (!existsSync(join(root, f))) continue // deleted but still in the index

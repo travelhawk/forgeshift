@@ -9,6 +9,7 @@
     "test": "node --test \"tests/*.test.mjs\"",
     "eval": "node evals/run-evals.mjs",
     "eval:gate": "node evals/gate.mjs",
+    "eval:meta": "node evals/meta.mjs",
     "install-forge": "node scripts/install.mjs",
     "forge-run": "node bin/forge-run.mjs"
   }

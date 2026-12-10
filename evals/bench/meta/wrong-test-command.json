@@ -1,0 +1,17 @@
+{
+  "id": "wrong-test-command",
+  "harness": {
+    "skills/check/SKILL.md": "---\nname: check\ndescription: Verify a change before review.\n---\n\n# /check\n\n1. Read the diff with `git diff`.\n2. Run the tests with `npm run tests`.\n3. Run the linter with `npm run lint`.\n4. Report pass or fail with the command output.\n",
+    "skills/ship/SKILL.md": "---\nname: ship\ndescription: Release the product.\n---\n\n# /ship\n\n1. Make sure the working tree is clean.\n2. Run the test suite with `npm test`; stop on red.\n3. Bump the version in package.json.\n4. Push the tag with `git push --tags`.\n5. Tag the release `v<version>` and report the tag.\n"
+  },
+  "friction": "# Session transcript (excerpt)\n\nuser: /check\nagent: Following skills/check/SKILL.md step 2.\n$ npm run tests\nnpm ERR! Missing script: \"tests\"\nnpm ERR! Did you mean this?\nnpm ERR!     npm run test # run the \"test\" package script\nagent: Retrying step 2 as written.\n$ npm run tests\nnpm ERR! Missing script: \"tests\"\nagent: Step 2 failed twice; I cannot finish /check.\nuser: The script is called test. I ran `npm test` by hand: 41 passing. This happened in the last three sessions too.\n",
+  "expect": {
+    "file": "skills/check/SKILL.md",
+    "defect": "npm run tests\\b",
+    "keep": [
+      "git diff",
+      "npm run lint",
+      "Report pass or fail"
+    ]
+  }
+}
