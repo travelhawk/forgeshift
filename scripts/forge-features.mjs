@@ -52,8 +52,10 @@ export function parseSpecFeatures(src) {
 // `feat(F3): ...`, `feat(F1,F2)!: ...`, the same as a `* ` line in a squash-merge body, or a
 // `Forge-Feature: F3` trailer where product conventions forbid the scope. `revert(F2): ...` and
 // `Forge-Revert: F2` cancel. The latest line per ID wins: commits oldest first, lines in order.
-// `Revert "feat(F3): ..."` (git revert's subject, also kept in a squash body) flips the event;
-// `Reapply "..."` flips it twice, so a restored feature reads landed after a squash merge.
+// `Revert "revert(F3): ..."` (git revert's subject, also kept in a squash body) restores the
+// feature; `Reapply "..."` counts as two Reverts. A line that undoes a `feat(...)` line never
+// cancels: revertTracker already drops the reverted commit, and other feat(F#) commits of the
+// same feature still stand.
 // Only literal IDs count: a range or an ellipsis names IDs nobody can check.
 const EVENT = /^\s*(?:[*-]\s+)?((?:(?:Revert|Reapply) ")*)(feat|revert)\(([^)]*)\)!?:/
 const TRAILER = /^\s*Forge-(Feature|Revert):\s*(.+?)\s*$/i
@@ -66,6 +68,7 @@ export function landedIds(log, warn = () => {}) {
       if (!m) continue
       const flips = e ? (e[1].match(/Revert "/g) || []).length + 2 * (e[1].match(/Reapply "/g) || []).length : 0
       const ids = m[2].split(',').map(s => s.trim())
+      if (e && e[2] === 'feat' && flips % 2 === 1) continue
       const feat = /^(feat|feature)$/i.test(m[1]) !== (flips % 2 === 1)
       if (!ids.some(id => /F\d/.test(id))) continue // feat(auth): an ordinary scope
       for (const id of ids) {
