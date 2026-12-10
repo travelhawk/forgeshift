@@ -153,31 +153,21 @@ export function parseStream(stdout, harnessDir) {
   }
 }
 
-// Windows keeps the parent pid of an orphan, so the tree of an exited root is still findable.
-function windowsDescendants(pid) {
-  const out = execFileSync('powershell', ['-NoProfile', '-Command', 'Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }'], { encoding: 'utf8', timeout: 30_000 })
-  const kids = new Map()
-  for (const [c, p] of out.split('\n').map(l => l.trim().split(' ').map(Number))) kids.set(p, [...(kids.get(p) || []), c])
-  const found = [], queue = [pid]
-  while (queue.length) for (const c of kids.get(queue.shift()) || []) if (c && !found.includes(c)) { found.push(c); queue.push(c) }
-  return found
-}
-
-// Kills whatever the run started. Unix: the child leads its own process group (detached).
-// Windows: taskkill /T on a live root; after the root exited, its orphaned descendants.
-function killTree(child, exited = false) {
+// Kills whatever the run started. Unix: the child leads its own process group (detached),
+// on exit and on timeout. Windows: taskkill /T on timeout only, while the root is alive;
+// orphans of an exited root are not hunted by parent pid (pids are reused, so that could hit
+// unrelated processes). A leftover that blocks the temp-dir cleanup is ignored, never fatal.
+function killTree(child) {
   try {
     if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
-    else for (const pid of exited ? windowsDescendants(child.pid) : [child.pid]) {
-      try { execFileSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' }) } catch { /* gone */ }
-    }
+    else if (child.exitCode === null) execFileSync('taskkill', ['/F', '/T', '/PID', String(child.pid)], { stdio: 'ignore' })
   } catch { /* nothing left to kill */ }
 }
 
 // Isolated from the user's own setup: no user/local settings (so no installed plugins),
 // no MCP servers, no auto-memory, the user's global CLAUDE.md excluded. Skills in the
-// user's own skill folder are not filtered (--safe-mode would drop --plugin-dir too); both
-// arms see the same ones. --add-dir lets skills read $FORGE_HOME (a throwaway worktree or
+// user's own skill folder are not filtered by these flags (--safe-mode would drop
+// --plugin-dir too). --add-dir lets skills read $FORGE_HOME (a throwaway worktree or
 // copy); the agent's shell is not confined, so a case's allowedTools are reviewed like code.
 export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
   const home = homedir().replace(/\\/g, '/')
@@ -189,7 +179,7 @@ export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
     ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]
 }
 
-export async function runCase(c, { claude, model, harnessDir, timeoutMs, reap = true }) {
+export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
   const ws = mkdtempSync(join(tmpdir(), 'forge-bench-'))
   try {
     for (const [p, content] of Object.entries(c.files || {})) {
@@ -207,7 +197,7 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs, reap = 
       const timer = setTimeout(() => { killTree(child); fail(new Error(`timed out after ${timeoutMs / 1000}s`)) }, timeoutMs)
       child.on('error', e => { clearTimeout(timer); fail(e) })
       // On exit, not close: a leftover holding the pipes would delay close until it dies.
-      if (reap) child.on('exit', () => killTree(child, true))
+      if (process.platform !== 'win32') child.on('exit', () => killTree(child))
       child.on('close', code => {
         clearTimeout(timer)
         if (code !== 0 && !out.includes('"type":"result"')) fail(new Error(`claude exited ${code}: ${err.slice(0, 200)}`))
@@ -281,7 +271,7 @@ function loadAllCases(root, baseDir, holdoutDir) {
     ...(holdoutDir ? loadCases(holdoutDir, { holdout: true }) : [])]
 }
 
-export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log, reap = true } = {}) {
+export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', holdoutDir, claude = ['claude'], timeoutMs = 300_000, log } = {}) {
   if (!Number.isInteger(trials) || trials < 1) return { verdict: 'error', reasons: [`--trials must be a whole number >= 1, got ${trials}`] }
   const guard = guardErrors(root, base)
   if (guard.length) return { verdict: 'error', reasons: guard }
@@ -298,7 +288,7 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
     try { cases = loadAllCases(root, baseDir, holdoutDir) } catch (e) { return { verdict: 'error', reasons: [String(e.message)] } }
     // The benched agents can read their harness dir: the cases must not be in it.
     for (const dir of [baseDir, candDir]) rmSync(join(dir, 'evals', 'bench'), { recursive: true, force: true })
-    const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs, reap })
+    const opts = dir => ({ claude, model, harnessDir: dir, timeoutMs })
     const rows = []
     for (const c of cases) {
       const row = { id: c.id, holdout: c.holdout, base: [], cand: [] }

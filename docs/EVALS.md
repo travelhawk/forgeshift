@@ -95,11 +95,11 @@ copies before any agent runs.
 
 **Isolation:** `--setting-sources project` (no user settings, so no installed plugins),
 `--strict-mcp-config`, auto-memory off, the user's global `CLAUDE.md` excluded; the init event
-is checked and a foreign plugin fails the run. Skills in the user's own skill folder are not filtered
-(`--safe-mode` would drop `--plugin-dir` too); both arms see the same ones. The agent's shell is
-not sandboxed: `allowedTools` in a case is reviewed like code. When a run ends or times out,
-its processes are killed: the process group on Unix, the process tree (orphans found by parent
-pid, ~2 s per run) on Windows; cleanup errors never fail the bench. Claude Code only:
+is checked and a foreign plugin fails the run. Skills in the user's own skill folder are not filtered by these
+flags (`--safe-mode` would drop `--plugin-dir` too). The agent's shell is not sandboxed:
+`allowedTools` in a case is reviewed like code. On Unix a run's process group is killed when
+it ends or times out; on Windows only a run that times out gets `taskkill /T`, so a worker it
+leaves behind can survive. Cleanup errors never fail the bench. Claude Code only:
 Codex and OpenCode installs carry no `evals/`, so a retro there reports bench-dependent changes
 as unproven.
 

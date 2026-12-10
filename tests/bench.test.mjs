@@ -146,7 +146,7 @@ const leak = existsSync(join(dir, 'evals', 'bench'))
 const good = mode !== 'bad'
 if (process.env.STUB_LINGER) { // leaves a worker behind, sitting in the workspace
   const { spawn } = await import('node:child_process')
-  const w = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', detached: process.platform === 'win32' }) // escapes Node's job object on Windows, like a real agent's worker
+  const w = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' })
   w.unref(); writeFileSync(process.env.STUB_LINGER, String(w.pid))
 }
 if (good) writeFileSync('out.txt', 'done')
@@ -160,8 +160,7 @@ suite('bench runner: stubbed claude, real git', () => {
   const g = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, stdio: 'pipe' })
   const setMode = m => writeFileSync(join(repo, 'skills', 'demo', 'SKILL.md'), `# demo\nMODE ${m}\n`)
   const caseJson = (id, prompt) => JSON.stringify({ id, prompt, checks: [{ output: 'ALPHA' }, { file: 'out.txt', match: 'done' }] })
-  // reap: false skips the per-run process-tree sweep (~2s on Windows) except where it is under test.
-  const run = (extra = {}) => bench({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000, reap: false, ...extra })
+  const run = (extra = {}) => bench({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000, ...extra })
   // Runs fn with a file temporarily changed (or removed with content null), then restores it.
   const withFile = async (rel, content, fn) => {
     const f = join(repo, rel), orig = existsSync(f) ? readFileSync(f, 'utf8') : null
@@ -267,11 +266,12 @@ suite('bench runner: stubbed claude, real git', () => {
     assert.equal(o.verdict, 'unproven', 'the stub errors if evals/bench is visible in either harness')
   })
 
-  test('a worker the agent leaves behind is killed and does not break the bench', async () => {
+  // Unix only: Windows does not hunt orphans (pids are reused), see killTree in evals/bench.mjs.
+  test('a worker the agent leaves behind is killed and does not break the bench', { skip: process.platform === 'win32' }, async () => {
     const pidFile = join(tmp, 'linger.pid')
     process.env.STUB_LINGER = pidFile
     try {
-      const o = await touched(() => run({ reap: true }))
+      const o = await touched(() => run())
       assert.equal(o.verdict, 'unproven', o.reasons.join('; '))
       const pid = Number(readFileSync(pidFile, 'utf8'))
       assert.throws(() => process.kill(pid, 0), 'the leftover worker is gone')
