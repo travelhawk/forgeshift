@@ -52,20 +52,25 @@ export function parseSpecFeatures(src) {
 // `feat(F3): ...`, `feat(F1,F2)!: ...`, the same as a `* ` line in a squash-merge body, or a
 // `Forge-Feature: F3` trailer where product conventions forbid the scope. `revert(F2): ...` and
 // `Forge-Revert: F2` cancel. The latest line per ID wins: commits oldest first, lines in order.
+// `Revert "feat(F3): ..."` (git revert's subject, also kept in a squash body) flips the event;
+// `Reapply "..."` flips it twice, so a restored feature reads landed after a squash merge.
 // Only literal IDs count: a range or an ellipsis names IDs nobody can check.
-const EVENT = /^\s*(?:[*-]\s+)?(feat|revert)\(([^)]*)\)!?:/
+const EVENT = /^\s*(?:[*-]\s+)?((?:(?:Revert|Reapply) ")*)(feat|revert)\(([^)]*)\)!?:/
 const TRAILER = /^\s*Forge-(Feature|Revert):\s*(.+?)\s*$/i
 export function landedIds(log, warn = () => {}) {
   const landed = new Map()
   for (const { sha, text } of [...log].reverse()) {
     for (const line of text.split(/\r?\n/)) {
-      const m = line.match(EVENT) || line.match(TRAILER)
+      const e = line.match(EVENT)
+      const m = e ? [e[0], e[2], e[3]] : line.match(TRAILER)
       if (!m) continue
+      const flips = e ? (e[1].match(/Revert "/g) || []).length + 2 * (e[1].match(/Reapply "/g) || []).length : 0
       const ids = m[2].split(',').map(s => s.trim())
+      const feat = /^(feat|feature)$/i.test(m[1]) !== (flips % 2 === 1)
       if (!ids.some(id => /F\d/.test(id))) continue // feat(auth): an ordinary scope
       for (const id of ids) {
         if (!/^F\d+$/.test(id)) warn(`${sha}: "${id}" is not one feature ID; write every ID, comma-separated`)
-        else if (/^(feat|feature)$/i.test(m[1])) landed.set(id, sha)
+        else if (feat) landed.set(id, sha)
         else landed.delete(id)
       }
     }
@@ -97,6 +102,18 @@ export function pendingIssues(features, landed, titles, only) {
 }
 
 // `- [x] F3 — Admin user list — ...` rows of a legacy PROGRESS.md.
+// One `Forge-Feature:` line per chunk, each at most 100 chars (commitlint's default); the
+// parser reads every line.
+export function trailerLines(ids, max = 100) {
+  const out = []
+  for (const id of ids) {
+    const last = out.length - 1
+    if (last >= 0 && out[last].length + 1 + id.length <= max) out[last] += `,${id}`
+    else out.push(`Forge-Feature: ${id}`)
+  }
+  return out.join('\n')
+}
+
 export function legacyDone(src) {
   return [...src.matchAll(/^\s*- \[[xX]\] (F\d+) /gm)].map(m => m[1])
 }
@@ -117,7 +134,7 @@ function defaultRef(dir) {
   if (has('refs/remotes/origin/HEAD')) return 'origin/HEAD'
   for (const b of ['origin/main', 'origin/master', 'main', 'master']) if (has(b)) return b
   if (run('git', ['remote'], dir, { allowFail: true }).split('\n').includes('origin')) {
-    const net = { allowFail: true, timeout: 10000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', GH_PROMPT_DISABLED: '1' } }
+    const net = { allowFail: true, timeout: 10000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes -o ConnectTimeout=8', GH_PROMPT_DISABLED: '1', GIT_HTTP_LOW_SPEED_LIMIT: '1', GIT_HTTP_LOW_SPEED_TIME: '8' } }
     run('git', ['remote', 'set-head', 'origin', '--auto'], dir, net)
     if (has('refs/remotes/origin/HEAD')) return 'origin/HEAD'
     const name = run('gh', ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'], dir, net)
@@ -191,7 +208,7 @@ function migrate(dir, features, landed, ref, given, dryRun) {
     process.exit(2)
   }
   done.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
-  const trailer = `Forge-Feature: ${done.join(',')}`
+  const trailer = trailerLines(done)
   const agents = join(dir, 'AGENTS.md')
   const src = existsSync(agents) ? readFileSync(agents, 'utf8') : null
   let next = src

@@ -981,6 +981,15 @@ suite('derived state: no PROGRESS.md', () => {
     ])
     assert.deepEqual([...squash].sort(), [['F1', 's2'], ['F5', 's2'], ['F7', 's3']], 'the latest feat/revert line per ID wins; trailers count the same')
     assert.equal(landedIds([{ sha: 's2', text: 'feat(F7): x\n* revert(F7): y' }]).has('F7'), false, 'a revert line later in a squash body cancels it')
+    const restored = landedIds([{ sha: 's4', text: 'feat(F2,F3): delivery\n\n* feat(F2): x\n* feat(F3): y\n* revert(F2): broke\n* Revert "revert(F2): broke"\n\nThis reverts commit 1234567.\n* revert(F3): broke\n* Reapply "revert(F3): broke"' }])
+    assert.equal(restored.has('F2'), true, 'a git revert of revert(F#) in a squash body restores the feature')
+    assert.equal(restored.has('F3'), false, 'Reapply "revert(F#)" keeps it reverted')
+    assert.equal(landedIds([{ sha: 's5', text: 'feat(F4): x\nRevert "feat(F4): x"' }]).has('F4'), false, 'Revert "feat(F#)" cancels')
+    const { trailerLines } = await import('../scripts/forge-features.mjs')
+    const ids = Array.from({ length: 40 }, (_, i) => `F${i + 1}`)
+    const lines = trailerLines(ids).split('\n')
+    assert.ok(lines.length > 1 && lines.every(l => l.length <= 100 && l.startsWith('Forge-Feature: ')), 'long trailers split into lines of at most 100 chars')
+    assert.deepEqual([...landedIds([{ sha: 'm1', text: 'feat(forge): landed before derived state\n\n' + lines.join('\n') }]).keys()].sort(), [...ids].sort(), 'every trailer line is read')
   })
 
   // Real throwaway repos: reverts, the default branch and the legacy migration are checked on git.
