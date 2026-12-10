@@ -69,7 +69,7 @@ failure once, targeted: it reproduces → stop the run; it clears → log it as 
    `deep-review` with `depth: "quick"` (one reviewer, one refuter) found 6/6 in two runs;
    the full review (9 agents) found 6/6 and 5/6, at three times the tokens.
 4. **Scope-box the context.** Name what to read (diff, brief, specific files + their
-   callers/tests) AND what not to (full spec, PROGRESS, ADRs, memory, unrelated modules).
+   callers/tests) AND what not to (full spec, ADRs, memory, unrelated modules).
    "Explore for context" without bounds is a token leak: N subagents each crawling the repo
    re-pay the same reading N times. Exceptions where the broad read *is* the job: mappers
    (`/forge:understand`) and `forge-warden`'s project audit under `/forge:harden` — its

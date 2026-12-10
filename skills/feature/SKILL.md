@@ -1,6 +1,6 @@
 ---
 name: feature
-description: Build one feature through the quality loop - failing test, implement, full suite, a fresh-context review before the PR, and a security pass where the risk calls for it. Use for any feature or task from the spec/PROGRESS.md, or an ad-hoc feature request during a build.
+description: Build one feature through the quality loop - failing test, implement, full suite, a fresh-context review before the PR, and a security pass where the risk calls for it. Use for any feature or task from the spec, or an ad-hoc feature request during a build.
 argument-hint: "[feature description or F# from the spec]"
 ---
 
@@ -15,7 +15,7 @@ invocation; a whole backlog or a batch of (3+) independent items belongs in `/fo
 ## 1. Anchor
 
 - Establish the target product (ambiguous → ask, then `cd`).
-- Find the feature in `docs/SPEC.md` / `PROGRESS.md` and use its done-criteria. Ad-hoc →
+- Find the feature in `docs/SPEC.md` and use its done-criteria. Ad-hoc →
   write 2–5 checkable ones now, state them, and go on. A criterion you had to guess at the
   product level (not a technical one) is the one thing worth a question.
 - **Read its risk tier** (`T?` on the feature's row). Untagged → classify it:
@@ -40,7 +40,8 @@ invocation; a whole backlog or a batch of (3+) independent items belongs in `/fo
 
 ## 3. Build
 
-- Own branch `feature/<F#-or-slug>` — **never commit a feature straight to main**.
+- Own branch `feature/<F#-or-slug>` — **never commit a feature straight to main**. Commits and
+  the PR title carry the ID: `feat(F3): ...`; that is how done is derived.
 - Build it yourself when it is small, else via `forge-hammer` with the done-criteria, the
   paths and the plan if there is one. T3 builds on the execute tier with a smoke test as its
   test.
@@ -88,9 +89,8 @@ standards (`$FORGE_HOME/AGENTS.md` § Standards).
 
 ## 6. Close
 
-- Tick `PROGRESS.md` **only** with pasted evidence, and note the PR. A focused task with no
-  tracker row has nothing to tick: the PR body is the record. What the environment
-  could not prove is reported **open**, never ticked.
+- The PR body is the record: evidence pasted, and what the environment could not prove is
+  reported **open**, never ticked.
 - Update `docs/SPEC.md` only if what the user gets changed.
 - Report: what shipped, evidence, PR link, deviations.
 - **Next →** one command. Never `/forge:ship` while verification is red.

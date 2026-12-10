@@ -213,8 +213,8 @@ const results = await pipeline(
     `a server or test you start reads PORT, else picks a free one. Your gate is typecheck, lint and the ` +
     `tests covering YOUR diff — not the full suite (it belongs to the merge gate and starves sibling builds). ` +
     `tests_passing is true only for a test run you executed here; a syntax check or a runner that failed to ` +
-    `start does not count. Do NOT tick PROGRESS.md or any tracker checkbox — the merge step ticks them with ` +
-    `evidence. ` + knownRedNote +
+    `start does not count. Commit subjects carry the feature ID (feat(F3): ...) when the feature has one; ` +
+    `there is no tracker file to tick. ` + knownRedNote +
     `If a done-criterion proves wrong or contradictory, pick the reading that fits the code and record it in ` +
     `deviations. Commit to your feature branch only: no push, no PR, no merge.\n\n` +
     `Return the PR title and body as DATA; the orchestrator opens the PR. EVIDENCE RULE: a done-criterion you ` +

@@ -166,7 +166,7 @@ suite('cross-references', () => {
   test('every forge-* agent referenced anywhere exists in agents/', () => {
     // Terms that look like agent names but are prose (or shell scripts), not agents.
     const NON_AGENT_TERMS = new Set([
-      'forge-agents', 'forge-themed', 'forge-home', 'forge-worktree', 'forge-pr', 'forge-run', 'forge-git',
+      'forge-agents', 'forge-themed', 'forge-home', 'forge-worktree', 'forge-pr', 'forge-run', 'forge-git', 'forge-features',
       // Portable command names (forge-build, forge-deep-review): the regex stops at the 2nd hyphen.
       ...skills.map(n => 'forge-' + n.split('-')[0]),
     ])
@@ -298,7 +298,7 @@ suite('safety invariants', () => {
   })
 
   test('all lifecycle templates exist', () => {
-    for (const t of ['SPEC.md', 'PROGRESS.md', 'PROJECT-AGENTS.md', 'ADR.md', 'FEATURE.md', 'RELEASE-CHECKLIST.md', 'RELEASE-KIT.md']) {
+    for (const t of ['SPEC.md', 'PROJECT-AGENTS.md', 'ADR.md', 'FEATURE.md', 'RELEASE-CHECKLIST.md', 'RELEASE-KIT.md']) {
       assert.ok(existsSync(p('templates', t)), `templates/${t} exists`)
     }
   })
@@ -895,7 +895,7 @@ suite('2026-09-11 eval fixes', () => {
   // criteria stay open, and feature agents run the diff's tests, not the full suite.
   test('feature-pipeline: builders do not tick trackers; verifiers keep unproven criteria open', () => {
     const src = wf('feature-pipeline')
-    assert.match(src, /Do NOT tick PROGRESS\.md/, 'builder never ticks the tracker on its branch')
+    assert.match(src, /Commit subjects carry the feature ID/, 'builder commits carry feat(F#), there is no tracker to tick')
     assert.match(src, /not the full suite \(it belongs to the merge gate/, 'builder gate is typecheck + lint + diff tests (hard rule 3)')
     assert.match(src, /stays OPEN in the body's checklist with the reason/, 'the builder keeps unproven criteria open in its PR body')
     assert.ok(!/run the project's full relevant test suite/.test(src), 'old full-suite instruction removed')
@@ -937,32 +937,43 @@ suite('2026-09-11 eval fixes', () => {
   })
 })
 
-// PROGRESS.md is the tracker only until the first release; then open features move to
-// GitHub issues so two trackers never drift (decided 2026-11-13).
-suite('two-phase state: PROGRESS.md retires to issues', () => {
-  test('retire-progress parses only unchecked F#-rows, keeping tier and criteria', async () => {
-    const { parseOpenFeatures } = await import('../scripts/retire-progress.mjs')
-    const src = [
-      '- [x] F1 — Login — **T2** (auth) — user signs in',
-      '- [ ] F2 — Export — **T1** (read-only) — CSV downloads',
-      '  - [ ] F3 — Admin list — **T3** — admin sees users',
-      '- [ ] not a feature row',
+// No status file: SPEC.md lists the features, `feat(F#)` commits say what landed, the open
+// PR body carries the handoff (decided 2026-12-10). A file beside git drifts.
+suite('derived state: no PROGRESS.md', () => {
+  test('forge-features reads SPEC rows and derives landed features from feat(F#) lines', async () => {
+    const { parseSpecFeatures, landedIds, issueFor } = await import('../scripts/forge-features.mjs')
+    const spec = [
+      '| # | Feature | Risk | Done means |',
+      '|---|---|---|---|',
+      '| F1 | Login | T2 (auth) | user signs in |',
+      '| F2 | Export | T1 (read-only) | CSV downloads |',
+      '| F3 | Admin list | T3 | admin sees users |',
     ].join('\r\n')
-    const out = parseOpenFeatures(src)
-    assert.deepEqual(out.map(f => f.id), ['F2', 'F3'])
-    assert.equal(out[0].title, 'Export')
-    assert.match(out[0].body, /\*\*Done when:\*\* CSV downloads/)
-    assert.match(out[0].body, /Risk tier: T1 — read-only/)
-    assert.match(out[1].body, /Risk tier: T3\n/)
+    const features = parseSpecFeatures(spec)
+    assert.deepEqual(features.map(f => [f.id, f.tier]), [['F1', 'T2'], ['F2', 'T1'], ['F3', 'T3']])
+    const landed = landedIds([
+      { sha: 'c3', text: 'Merge pull request #7\n\n* feat(F3): admin list\n* fix(F2): typo' },
+      { sha: 'b2', text: 'feat(F1)!: sign in' },
+      { sha: 'a1', text: 'docs: mention F2 export' },
+    ])
+    assert.deepEqual([...landed], [['F3', 'c3'], ['F1', 'b2']], 'only feat(F#) lines count, newest first')
+    const issue = issueFor(features[1])
+    assert.equal(issue.title, 'F2: Export')
+    assert.match(issue.body, /\*\*Done when:\*\* CSV downloads/)
+    assert.match(issue.body, /Risk tier: T1 — read-only/)
   })
 
-  test('ship retires PROGRESS.md on the first release; status never recreates it', () => {
-    assert.match(read('skills', 'ship', 'SKILL.md'), /retire-progress\.mjs" --dry-run/, 'ship dry-runs before creating issues')
-    assert.match(read('skills', 'status', 'SKILL.md'), /Never recreate `PROGRESS\.md`/)
-    assert.match(read('AGENTS.md'), /\*\*State has two phases\.\*\*/)
-    for (const s of ['build', 'next', 'adopt']) {
-      assert.match(read('skills', s, 'SKILL.md'), /issue phase/i, `${s} handles the issue phase`)
+  test('no skill, doc or template writes PROGRESS.md; status writes no file', () => {
+    assert.ok(!existsSync(p('templates', 'PROGRESS.md')), 'template removed')
+    for (const s of skills.filter(s => s !== 'status')) {
+      assert.doesNotMatch(read('skills', s, 'SKILL.md'), /PROGRESS\.md/, `skill ${s} has no PROGRESS.md reference`)
     }
+    const status = read('skills', 'status', 'SKILL.md')
+    assert.match(status, /forge-features\.mjs/, 'status derives state by script')
+    assert.match(status, /never write(s)? it/i, 'a legacy PROGRESS.md is read, never written')
+    assert.match(status, /PR body/, 'the handoff goes in the open PR body')
+    assert.match(read('AGENTS.md'), /`feat\(F3\): \.\.\.`/, 'the commit convention is the done record')
+    assert.match(read('skills', 'ship', 'SKILL.md'), /forge-features\.mjs" --issues --dry-run/, 'team mode dry-runs before creating issues')
   })
 })
 

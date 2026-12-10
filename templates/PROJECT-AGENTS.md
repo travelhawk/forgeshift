@@ -5,16 +5,15 @@
      apply the pruning test to every line: "would removing this cause mistakes?" -->
 
 <One sentence: what this product is.> Spec: `docs/SPEC.md` (intent, scope,
-done-criteria). State: `PROGRESS.md` (feature list + session log) until the first release,
-then GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.
+done-criteria, features F#). State is derived, never kept in a file: `feat(F#)` commits and
+open PRs (`/forge:status`). Decisions: `docs/adr/`.
 
 Team standards: <link or path to the team playbook, or "none">. Branching, commits, PR text,
 review and CI follow this file and that playbook; the forge harness defers to them.
 
 ## Session start
 
-1. Read `PROGRESS.md` — especially "Next session should". After the first release:
-   `gh issue list --label forge` and the latest PR's handoff comment.
+1. Run `/forge:status`, or read "Next session should" in the open PR's body.
 2. Run the smoke test: `<command>` — green before new work starts.
 3. One feature per session unless features are trivially small.
 

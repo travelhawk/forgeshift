@@ -1,6 +1,6 @@
 ---
 name: adopt
-description: Bring an EXISTING codebase under the harness - maps the code, reverse-engineers an as-built spec, seeds PROGRESS.md and a project AGENTS.md so the full lifecycle (/forge:feature, /forge:harden, /forge:ship) works on it. Use when the user points at a repo they already have instead of starting fresh.
+description: Bring an EXISTING codebase under the harness - maps the code, reverse-engineers an as-built spec with a feature list and a project AGENTS.md so the full lifecycle (/forge:feature, /forge:harden, /forge:ship) works on it. Use when the user points at a repo they already have instead of starting fresh.
 argument-hint: "[path to the existing project]"
 disable-model-invocation: true
 ---
@@ -36,12 +36,10 @@ From the brief + manifests + README + git history, write into the project:
    gets documented as broken in Gotchas, not documented as working. Beside it a one-line
    `CLAUDE.md` holding `@AGENTS.md` (Claude Code reads only that name) — unless the repo
    already has a `CLAUDE.md`; then leave it and add the `@AGENTS.md` line on top.
-3. Repo with a GitHub remote → issue phase: no `PROGRESS.md`; the seeded features become
-   issues labelled `forge` (ask before creating them). Otherwise
-   `PROGRESS.md` from `$FORGE_HOME/templates/PROGRESS.md` — feature list seeded from
-   open TODOs/FIXMEs, open issues (if `gh` available and the user wants), and the
-   spec's Open Questions; "Next session should" usually: "get the test suite green" or
-   "verify the as-built spec with the user".
+3. Open work (TODOs/FIXMEs worth a feature, open issues if the user wants) → F#-rows in a
+   `### Next` section of the spec, tiered like the rest. No status file: the commit body
+   carries `feat(F1,…,Fn): as built` for the as-built rows, so `/forge:status` derives them
+   as landed.
 4. `docs/adr/` — one ADR-001 recording the CURRENT stack as-found (no rationale
    invented; "historical, adopted as-is").
 
@@ -53,9 +51,9 @@ Questions, not silently added (this is as-built adoption). No index or no match 
 
 ## 3. Health baseline
 
-Run the test suite and note the state honestly in PROGRESS.md (X passing / Y failing /
-no tests). No tests at all → the seeded feature list starts with "F0: smoke test +
-test runner wired" because every later /forge:feature depends on it.
+Run the test suite and report the state honestly (X passing / Y failing / no tests). No
+tests at all → the `### Next` section starts with "F0: smoke test + test runner wired"
+because every later /forge:feature depends on it.
 
 ## 4. Handoff
 

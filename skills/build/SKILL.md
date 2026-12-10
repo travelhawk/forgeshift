@@ -1,14 +1,14 @@
 ---
 name: build
 description: Build the whole feature backlog hands-off - plan, build in waves where parallel, integrate verified work locally, finish with an automatic deep-review (confirmed critical/high findings auto-fixed), then deliver as one PR (split only where reviewability needs it) for a human merge. Asks only where a decision is open. Use after /forge:kickoff or /forge:adopt when many features should be built without per-feature supervision.
-argument-hint: "[F#-list / range / feature descriptions - empty = all unchecked features]"
+argument-hint: "[F#-list / range / feature descriptions - empty = all open features]"
 disable-model-invocation: true
 ---
 
 # /forge:build — the whole backlog, from plan to a delivered PR
 
-Build "$ARGUMENTS" (empty → every unchecked feature in PROGRESS.md, or in the issue phase every
-open issue labelled `forge`, tier from its body). You own the outcome: plan, build, verify,
+Build "$ARGUMENTS" (empty → every feature `node "$FORGE_HOME/scripts/forge-features.mjs"` lists
+as open; in team mode every open issue labelled `forge`, tier from its body). You own the outcome: plan, build, verify,
 deliver. The user is asked only where a decision is open (§2); after that no questions, no
 per-feature check-ins. Failures are collected and reported at the end. The user can always
 interrupt. Vocabulary and the PR-boundary rule: `$FORGE_HOME/docs/LIFECYCLE.md`.
@@ -26,8 +26,8 @@ an independent check, real parallelism, or keeping your own context clear.
   file as `scriptPath`; any other host: `node "$FORGE_HOME/bin/forge-run.mjs" <name>
   --args-file <json>`. Always pass the product as their `dir` arg — workflows do not follow
   the shell `cd`.
-- Baseline or stop: clean tree, suite green — or the pre-existing red **recorded in
-  PROGRESS.md**. That red is then the baseline every later check compares against, and it
+- Baseline or stop: clean tree, suite green — or a pre-existing red the user accepted,
+  **recorded in run.json**. That red is then the baseline every later check compares against, and it
   travels to verifiers as `known_failures`.
 - Record HEAD as the run's baseline SHA. With a remote, `gh auth status` must pass; delivery
   needs it. Read the product's `AGENTS.md`, `CONTRIBUTING.md` and `.github/`: their branch and
@@ -67,7 +67,7 @@ reading the backlog and code would flood your context.
   `package.json` and components several features mount are where parallel waves collide. The
   first feature freezes them — complete, with final prop signatures — so later features only
   add their own files.
-- Carry each feature's tier from PROGRESS.md (untagged → classify per
+- Carry each feature's tier from `docs/SPEC.md` (untagged → classify per
   `$FORGE_HOME/docs/RISK-TIERS.md`, ties up). Tier sets validation depth, never wave membership.
 - **Fewer, fatter waves.** A slice with no parallelism is a normal outcome: new work on a
   mature product converges on existing files. Then say "built in order" and skip the wave
@@ -180,12 +180,13 @@ user's explicit go.
    a finding to prune, not a stop.
 5. NEW failures versus the baseline: **re-run only those failing tests once**. Reproduces →
    real regression: find the feature merge that caused it, revert that merge on the
-   integration branch, mark the feature `failed` in run.json and PROGRESS.md with the revert
+   integration branch, mark the feature `failed` in run.json with the revert
    SHA, stop the run and report. Bringing it back needs `git revert <revert-sha>` first; a
    plain re-merge of the branch silently keeps the old code out. Clears → log it as flaky (name + passed on
    retry) and continue.
-6. Tick PROGRESS.md per integrated feature with its evidence (issue phase: collect the
-   evidence for the delivery PR body, which carries `Closes #<issue>`); update
+6. Collect each integrated feature's evidence for the delivery PR body, one
+   `feat(F#): <outcome>` line per feature so a squash merge keeps the IDs (team mode:
+   `Closes #<issue>`); update
    `.agents/forge/run.json`, with each feature's named `surfaces`.
 
 Per FAILED feature: record branch + issues, continue the wave. A failure blocks only its

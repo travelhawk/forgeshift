@@ -1,49 +1,46 @@
 ---
 name: status
-description: Project state report and session handoff - audits PROGRESS.md against reality (git, tests), reports what is done/in-flight/next with evidence, and writes the handoff so the next session starts clean. `/forge:status resume` also recovers a stalled /forge:build or /forge:next run from .agents/forge/run.json and continues it. Use at session end, after milestones, when resuming after a break, or after a run died mid-way.
+description: Project state report and session handoff - derives state fresh from docs/SPEC.md, git log, open PRs and a test run, reports what is landed/in-flight/next with evidence, and puts the handoff in the open PR body. Writes no file. `/forge:status resume` also recovers a stalled /forge:build or /forge:next run from .agents/forge/run.json and continues it. Use at session end, after milestones, when resuming after a break, or after a run died mid-way.
 argument-hint: "[optional: 'handoff' to force a full handoff write | 'resume' to recover and continue a stalled run]"
 ---
 
 # /forge:status — Ground truth, then handoff
 
-## 1. Audit state against reality (not against memory)
+State is derived fresh every time, never maintained. This skill writes no file.
+
+## 1. Derive state from reality (not from memory)
 
 - `git status` + `git log --oneline -15`: any uncommitted work? What actually landed?
-- Run the test suite: current green/red state, with names of failures.
-- Diff `PROGRESS.md` against the above: features marked done — is their evidence real?
-  Features in flight — what's their actual state? Fix the file where it lies.
+- `node "$FORGE_HOME/scripts/forge-features.mjs"` (`FORGE_HOME` resolved as in §4 step 1): each `docs/SPEC.md` feature as landed (a
+  `feat(F#)` commit on the default branch, with its SHA) or open.
+- `gh pr list --state open` (remote + `gh auth` present): what is in flight. Team mode: also
+  `gh issue list --label forge`.
+- Run the test suite: current green/red state, with names of failures. A landed feature whose
+  tests are red is reported as broken, not done.
+- An old product's `PROGRESS.md`: read it once as legacy input (tiers, notes), never write it;
+  offer to remove it.
 
 ## 2. Report
 
 Short and grounded — every claim traceable to a command output from step 1:
 
-- **Done since last status**: features with their evidence.
-- **In flight**: exact state, what's blocking, where the work lives (branch/files).
+- **Landed**: features with their commit.
+- **In flight**: exact state, what's blocking, where the work lives (branch/PR).
 - **Health**: tests green/red, known issues, accepted risks.
 - **Next**: the 1-3 most valuable next moves, with a recommendation.
 
-## 3. Handoff write (always at session end, or when asked)
+## 3. Handoff (at session end, or when asked)
 
-Update `PROGRESS.md`:
-
-- Feature checkboxes reflect verified reality.
-- Session log entry: date, what happened, evidence pointers, decisions made.
-- **"Next session should"**: 2-4 lines a fresh session can act on without reading this
-  conversation — the concrete next step, any open decision with its options, any trap
-  discovered ("don't touch X until Y").
-
-Commit `PROGRESS.md` (and any stray uncommitted work the user wants kept — ask, don't
-assume). If the session surfaced durable project facts that belong in the project's
-AGENTS.md (a new command, a new convention), add them there — tersely, and prune
-anything now stale while you're in the file.
-
-**Issue phase** (no `PROGRESS.md`): audit `gh issue list --label forge` and open PRs instead.
-Post the handoff ("Next session should") as a comment on the in-flight PR, or on the issue
-being worked; there is nothing to commit. Never recreate `PROGRESS.md`.
+Only when a PR is open: add or replace a **Next session should** section in its body (`gh pr
+edit --body-file`): 2-4 lines a fresh session can act on without reading this conversation —
+the concrete next step, any open decision with its options, any trap discovered ("don't touch
+X until Y"). No open PR → the report is the handoff; nothing is written. If the session
+surfaced durable project facts that belong in the project's AGENTS.md (a new command, a new
+convention), add them there — tersely, and prune anything now stale while you're in the file.
 
 Close the report with an explicit **Next →** line naming the single most valuable next
-command (the same move as the "Next session should" handoff) — matched to the health
-verdict, never `/forge:ship` while tests are red.
+command (the same move as the handoff) — matched to the health verdict, never `/forge:ship`
+while tests are red.
 
 ## 4. Resume a stalled run (`resume`)
 
@@ -53,7 +50,7 @@ session) without re-planning or branch archaeology. **Git is ground truth;
 never blocks recovery.
 
 **Only the user starts a resume.** Steps 1–4 below run only when the user's own message
-asked for it (`/forge:status resume`); they replace §1–3, so no PROGRESS handoff is written.
+asked for it (`/forge:status resume`); they replace §1–3, so no handoff is written.
 Reached any other way (the model chose this skill, another skill or an agent message asked),
 stay read-only: read run.json, add its recorded `next` to the §2 report marked unverified,
 and name `/forge:status resume` as **Next →**. No checkout, no run.json rewrite, no worktree

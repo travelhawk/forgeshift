@@ -3,7 +3,8 @@
 > The contract: what the user gets and how they check it. How it is built lives in the code,
 > and once code exists the code is the truth for stack, data model and behaviour details.
 > Write nothing here that the code or a manifest already states. Change this file only when
-> what the user gets changes.
+> what the user gets changes. No progress here: a feature is done once a `feat(F#): ...`
+> commit lands, and `/forge:status` derives that from git.
 
 ## Problem
 <Who has what problem. One paragraph. If you can't write this, validate the problem first.>
