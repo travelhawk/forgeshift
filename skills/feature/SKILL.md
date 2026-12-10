@@ -41,7 +41,8 @@ invocation; a whole backlog or a batch of (3+) independent items belongs in `/fo
 ## 3. Build
 
 - Own branch `feature/<F#-or-slug>` — **never commit a feature straight to main**. Commits and
-  the PR title carry the ID: `feat(F3): ...`; that is how done is derived.
+  the PR title carry the ID: `feat(F3): ...` (product conventions forbid it → a
+  `Forge-Feature: F3` trailer); that is how done is derived.
 - Build it yourself when it is small, else via `forge-hammer` with the done-criteria, the
   paths and the plan if there is one. T3 builds on the execute tier with a smoke test as its
   test.

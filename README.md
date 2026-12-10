@@ -197,8 +197,8 @@ Everything is prefixed `forge-` and recorded in a manifest, so
   in `~/.forge/config.json` — [docs/HOSTS.md](docs/HOSTS.md).
 - **Update:** `git pull`, then run the installer again.
 - **Upgrading to 0.18:** `PROGRESS.md` is gone. In a product that has one, the first
-  `/forge:status` runs `forge-features.mjs --migrate` once: one `feat(F#)` commit for the done
-  features, then state is derived from git.
+  `/forge:status` runs `forge-features.mjs --migrate` once (dry run first): one baseline commit
+  naming the done features, then state is derived from git.
 
 ## Getting started
 

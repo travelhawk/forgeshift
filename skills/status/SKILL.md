@@ -13,9 +13,9 @@ State is derived fresh every time, never maintained. This skill writes no status
 - `git status` + `git log --oneline -15`: any uncommitted work? What actually landed?
 - `node "$FORGE_HOME/scripts/forge-features.mjs"` (`FORGE_HOME` resolved as in §4 step 1): each `docs/SPEC.md` feature as landed (a
   `feat(F#)` commit in effect on the default branch, with its SHA) or open, with its spec section.
-  A first line `LEGACY:` comes before anything else: run it with `--migrate` (on `ASK`, ask the
-  user which features are done and pass them, e.g. `--migrate F1,F2`), commit on the default
-  branch or in a PR, then re-run.
+  A first line `LEGACY:` comes before anything else: show the user `--migrate --dry-run`, then
+  run `--migrate` (on `ASK`, ask which features are done and pass them, e.g. `--migrate F1,F2`).
+  The baseline commit counts once it is on the default branch: push it or merge it in a PR.
 - `gh pr list --state open` (remote + `gh auth` present): what is in flight. Team mode: also
   `gh issue list --label forge`.
 - Run the test suite: current green/red state, with names of failures. A landed feature whose

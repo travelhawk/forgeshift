@@ -1073,6 +1073,11 @@ suite('derived state: no PROGRESS.md', () => {
     const b = read('skills', 'build', 'SKILL.md')
     assert.match(b, /earliest spec version section/, 'later spec sections are not open backlog')
     assert.match(b, /Title: `feat\(F1,F3\): /, 'the delivery PR title carries every ID')
+    assert.match(b, /`revert\(F2\): <reason>`/, 'a build-reverted feature leaves a cancel line a squash keeps')
+    assert.match(status, /--migrate --dry-run/, 'status shows the migration before committing it')
+    const tpl = read('templates', 'PROJECT-AGENTS.md')
+    assert.match(tpl, /Forge-Feature: F3/, 'the trailer is the fallback ID carrier')
+    assert.doesNotMatch(tpl, /\$FORGE_HOME/, 'session start works without FORGE_HOME')
   })
 })
 

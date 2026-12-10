@@ -184,7 +184,9 @@ user's explicit go.
    a finding to prune, not a stop.
 5. NEW failures versus the baseline: **re-run only those failing tests once**. Reproduces →
    real regression: find the feature merge that caused it, revert that merge on the
-   integration branch, mark the feature `failed` in run.json with the revert
+   integration branch (`git revert --no-commit -m 1 <merge>`, then commit with subject
+   `revert(F2): <reason>` and git's `This reverts commit <merge>.` line in the body: a squash
+   keeps the subject), mark the feature `failed` in run.json with the revert
    SHA, stop the run and report. Bringing it back needs `git revert <revert-sha>` first; a
    plain re-merge of the branch silently keeps the old code out. Clears → log it as flaky (name + passed on
    retry) and continue.

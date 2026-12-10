@@ -148,12 +148,13 @@ this manual; name any rule you set aside for it.
 
 **No status file.** `docs/SPEC.md` lists the features (ID F#, risk tier, done-criteria) and
 describes the product, not progress. Done is derived, never maintained: commits and PR titles
-carry the ID (`feat(F3): ...`), and `/forge:status` reads SPEC + git log + open PRs + a test run
+carry the ID (`feat(F3): ...`; a `Forge-Feature: F3` trailer where product conventions forbid
+that, `revert(F3)` or `Forge-Revert: F3` cancels), and `/forge:status` reads SPEC + git log + open PRs + a test run
 (`scripts/forge-features.mjs`). The handoff ("next session should": next step, open decision,
 trap) goes in the open PR body, only when a PR is open. Team mode, on the user's explicit
 request only: open features become issues labelled `forge` (`forge-features.mjs --issues`);
 the PR body then closes the issue. An old product's `PROGRESS.md` is never written: `/forge:status`
-migrates it once (`forge-features.mjs --migrate`) into one `feat(F#)` baseline commit.
+migrates it once (`forge-features.mjs --migrate`) into one baseline commit.
 
 **Issues are for work that outlives the run.** In team mode only; otherwise the backlog is
 the spec's later-version sections. A focused task, a bug fix or the slice a run builds now never
