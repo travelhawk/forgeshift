@@ -146,13 +146,15 @@ const leak = existsSync(join(dir, 'evals', 'bench'))
 const good = mode !== 'bad'
 if (process.env.STUB_LINGER) { // leaves a worker behind, sitting in the workspace
   const { spawn } = await import('node:child_process')
-  const w = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore' })
+  // Windows: detached leaves node's kill-on-close job, like a real agent's stray worker.
+  const w = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 120000)'], { stdio: 'ignore', detached: process.platform === 'win32' })
   w.unref(); writeFileSync(process.env.STUB_LINGER, String(w.pid))
 }
 if (good) writeFileSync('out.txt', 'done')
 console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins }))
 console.log(JSON.stringify({ type: 'result', is_error: leak, result: leak ? 'cases visible to the agent' : good ? 'ALPHA done' : 'nope',
   total_cost_usd: mode === 'cheap' ? 0.05 : 0.1, duration_ms: 500, usage: { input_tokens: 10, output_tokens: 5 } }))
+if (process.env.STUB_LINGER) await new Promise(r => setTimeout(r, 3000)) // like claude, shuts down after the result
 `
 
 suite('bench runner: stubbed claude, real git', () => {
@@ -271,8 +273,8 @@ suite('bench runner: stubbed claude, real git', () => {
     assert.equal(o.verdict, 'unproven', 'the stub errors if evals/bench is visible in either harness')
   })
 
-  // Unix only: Windows does not hunt orphans (pids are reused), see killTree in evals/bench.mjs.
-  test('a worker the agent leaves behind is killed and does not break the bench', { skip: process.platform === 'win32' }, async () => {
+  // Windows reaps our own child's tree once the result is read; see killTree in evals/bench.mjs.
+  test('a worker the agent leaves behind is killed and does not break the bench', async () => {
     const pidFile = join(tmp, 'linger.pid')
     process.env.STUB_LINGER = pidFile
     try {

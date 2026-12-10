@@ -156,9 +156,11 @@ export function parseStream(stdout, harnessDir) {
 }
 
 // Kills whatever the run started. Unix: the child leads its own process group (detached),
-// on exit and on timeout. Windows: taskkill /T on timeout only, while the root is alive;
-// orphans of an exited root are not hunted by parent pid (pids are reused, so that could hit
-// unrelated processes). A leftover that blocks the temp-dir cleanup is ignored, never fatal.
+// on exit and on timeout. Windows: taskkill /T on our own child's pid, on timeout and as soon
+// as the final result event is read, while the root is still alive and its tree is intact.
+// Nothing is swept by parent pid (pids are reused, so that could hit unrelated processes); a
+// worker of a root that already exited survives. A leftover that blocks the temp-dir cleanup
+// is ignored, never fatal.
 function killTree(child) {
   try {
     if (process.platform !== 'win32') process.kill(-child.pid, 'SIGKILL')
@@ -194,7 +196,12 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs }) {
       const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
       let out = '', err = ''
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
-      child.stdout.on('data', d => { out += d })
+      let reaped = false
+      child.stdout.on('data', d => {
+        out += d
+        // Windows: the result line is the run's last event; reap the tree before the root exits.
+        if (process.platform === 'win32' && !reaped && /"type":"result"[^\n]*\n/.test(out)) { reaped = true; killTree(child) }
+      })
       child.stderr.on('data', d => { err += d })
       const timer = setTimeout(() => { killTree(child); fail(new Error(`timed out after ${timeoutMs / 1000}s`)) }, timeoutMs)
       child.on('error', e => { clearTimeout(timer); fail(e) })
