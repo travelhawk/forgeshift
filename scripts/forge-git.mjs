@@ -56,10 +56,14 @@ export function revertTracker(commits) {
   for (const c of commits) {
     for (const m of c.body.matchAll(/This reverts commit ([0-9a-f]{7,64})\b/g)) reverts.push({ ref: m[1], by: c.sha })
   }
+  // Index by the 7-char prefix every ref has, so a long history stays linear.
+  const byPrefix = new Map()
+  for (const c of commits) byPrefix.set(c.sha.slice(0, 7), [...(byPrefix.get(c.sha.slice(0, 7)) || []), c.sha])
   const revertersOf = new Map()
-  for (const c of commits) {
-    const by = reverts.filter(r => c.sha.startsWith(r.ref)).map(r => r.by)
-    if (by.length) revertersOf.set(c.sha, by)
+  for (const r of reverts) {
+    for (const sha of byPrefix.get(r.ref.slice(0, 7)) || []) {
+      if (sha.startsWith(r.ref)) revertersOf.set(sha, [...(revertersOf.get(sha) || []), r.by])
+    }
   }
   const memo = new Map()
   const inEffect = sha => {

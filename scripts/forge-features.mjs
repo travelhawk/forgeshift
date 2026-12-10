@@ -8,15 +8,16 @@
 // without forge. Parsing rows and log lines has one correct answer, so it is a script
 // (AGENTS.md rule 12).
 //
-// usage: node scripts/forge-features.mjs [--migrate [F#,...] | --issues [F#,...] [--dry-run]] [product-dir]
+// usage: node scripts/forge-features.mjs [--migrate [F#,...] | --issues [F#,...]] [--dry-run] [product-dir]
 //   (default)  one line per feature: <F#>\t<tier>\tlanded <sha>|open\t<spec section>\t<name>
 //              Reads the default branch (origin's, else local main/master), never the current
 //              feature branch. First line `LEGACY: ...` = an older product with no feat(F#)
 //              commit yet: run --migrate before anything else.
-//   --migrate  once per legacy product: one empty commit `feat(F1,F3): landed before derived
-//              state` on the current branch, from the [x] rows of PROGRESS.md (working tree or
+//   --migrate  once per legacy product: one commit `feat(forge): landed before derived state`
+//              with a `Forge-Feature: F1,F3` trailer on the current branch, from the [x] rows of PROGRESS.md (working tree or
 //              history) and closed `forge` issues; updates the State lines of the product
 //              AGENTS.md. Nothing found → prints ASK and exits 2; ask the user, then pass the IDs.
+//              --dry-run prints the commit and changes nothing.
 //   --issues   team mode, only on the user's explicit request: one GitHub issue (label
 //              `forge`) per open feature (or per listed F#) that has none yet, matched by ID or
 //              by name. --dry-run prints them as JSON.
@@ -48,25 +49,29 @@ export function parseSpecFeatures(src) {
   return out
 }
 
-// `feat(F3): ...`, `feat(F1,F2)!: ...`, or the same as a `* ` line in a squash-merge body.
+// `feat(F3): ...`, `feat(F1,F2)!: ...`, the same as a `* ` line in a squash-merge body, or a
+// `Forge-Feature: F3` trailer where product conventions forbid the scope. `revert(F2): ...` and
+// `Forge-Revert: F2` cancel. The latest line per ID wins: commits oldest first, lines in order.
 // Only literal IDs count: a range or an ellipsis names IDs nobody can check.
-const FEAT = /^\s*(?:[*-]\s+)?feat\(([^)]*)\)!?:/
+const EVENT = /^\s*(?:[*-]\s+)?(feat|revert)\(([^)]*)\)!?:/
+const TRAILER = /^\s*Forge-(Feature|Revert):\s*(.+?)\s*$/i
 export function landedIds(log, warn = () => {}) {
   const landed = new Map()
-  for (const { sha, text } of log) {
+  for (const { sha, text } of [...log].reverse()) {
     for (const line of text.split(/\r?\n/)) {
-      const m = line.match(FEAT)
+      const m = line.match(EVENT) || line.match(TRAILER)
       if (!m) continue
-      const ids = m[1].split(',').map(s => s.trim())
+      const ids = m[2].split(',').map(s => s.trim())
       if (!ids.some(id => /F\d/.test(id))) continue // feat(auth): an ordinary scope
       for (const id of ids) {
-        if (/^F\d+$/.test(id)) { if (!landed.has(id)) landed.set(id, sha) } else {
-          warn(`${sha}: "${id}" is not one feature ID; write every ID, comma-separated`)
-        }
+        if (!/^F\d+$/.test(id)) warn(`${sha}: "${id}" is not one feature ID; write every ID, comma-separated`)
+        else if (/^(feat|feature)$/i.test(m[1])) landed.set(id, sha)
+        else landed.delete(id)
       }
     }
   }
-  return landed
+  const pos = new Map(log.map((c, i) => [c.sha, i]))
+  return new Map([...landed].sort((a, b) => pos.get(a[1]) - pos.get(b[1])))
 }
 
 export function issueFor(f) {
@@ -96,8 +101,8 @@ export function legacyDone(src) {
   return [...src.matchAll(/^\s*- \[[xX]\] (F\d+) /gm)].map(m => m[1])
 }
 
-function run(cmd, args, cwd, { allowFail = false } = {}) {
-  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024 })
+function run(cmd, args, cwd, { allowFail = false, timeout, env } = {}) {
+  const r = spawnSync(cmd, args, { cwd, encoding: 'utf8', maxBuffer: 1024 * 1024 * 1024, timeout, env })
   if (r.status !== 0 && !allowFail) {
     console.error(`forge-features: ${cmd} ${args.join(' ')} failed\n${r.stderr || r.error}`)
     process.exit(1)
@@ -105,17 +110,19 @@ function run(cmd, args, cwd, { allowFail = false } = {}) {
   return r.status === 0 ? r.stdout.trim() : ''
 }
 
-// The default branch: origin's HEAD (refreshed, else asked from GitHub), else local main/master.
+// The default branch from local refs first; only without one ask the network, bounded and
+// never prompting: origin's HEAD refreshed, else GitHub's default branch.
 function defaultRef(dir) {
   const has = ref => run('git', ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], dir, { allowFail: true }) !== ''
   if (has('refs/remotes/origin/HEAD')) return 'origin/HEAD'
+  for (const b of ['origin/main', 'origin/master', 'main', 'master']) if (has(b)) return b
   if (run('git', ['remote'], dir, { allowFail: true }).split('\n').includes('origin')) {
-    run('git', ['remote', 'set-head', 'origin', '--auto'], dir, { allowFail: true })
+    const net = { allowFail: true, timeout: 10000, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', GH_PROMPT_DISABLED: '1' } }
+    run('git', ['remote', 'set-head', 'origin', '--auto'], dir, net)
     if (has('refs/remotes/origin/HEAD')) return 'origin/HEAD'
-    const name = run('gh', ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'], dir, { allowFail: true })
+    const name = run('gh', ['repo', 'view', '--json', 'defaultBranchRef', '--jq', '.defaultBranchRef.name'], dir, net)
     if (name && has(`origin/${name}`)) return `origin/${name}`
   }
-  for (const b of ['origin/main', 'origin/master', 'main', 'master']) if (has(b)) return b
   console.error('forge-features: no default branch found (origin/HEAD, main, master)')
   process.exit(1)
 }
@@ -123,7 +130,7 @@ function defaultRef(dir) {
 // Commits in effect on <ref>: not reverted, and not brought in by a merge that is reverted.
 function readLog(dir, ref) {
   // %x1f / %x1e separate fields / records; bodies may hold anything else.
-  const commits = run('git', ['log', '--format=%H%x1f%P%x1f%B%x1e', ref], dir).split('\x1e')
+  const commits = run('git', ['log', '--topo-order', '--format=%H%x1f%P%x1f%B%x1e', ref], dir).split('\x1e')
     .map(r => r.replace(/^\s+/, '')).filter(Boolean)
     .map(r => { const [sha, parents, text = ''] = r.split('\x1f'); return { sha, parents: parents.split(' ').filter(Boolean), text } })
   const inEffect = revertTracker(commits.map(c => ({ sha: c.sha, body: c.text })))
@@ -146,16 +153,24 @@ function legacySources(dir, ref) {
 
 function closedIssues(dir) {
   const out = run('gh', ['issue', 'list', '--label', 'forge', '--state', 'closed', '--limit', '1000', '--json', 'title,body,stateReason'], dir, { allowFail: true })
-  return (out ? JSON.parse(out) : []).filter(i => i.stateReason !== 'NOT_PLANNED')
+  return (out ? JSON.parse(out) : []).filter(i => i.stateReason === 'COMPLETED')
 }
+
+// The migration commit, reachable from <rev>.
+const BASELINE = 'feat(forge): landed before derived state'
+const baselineOn = (dir, rev) => run('git', ['log', '-1', '--format=%h', '-F', `--grep=${BASELINE}`, rev], dir, { allowFail: true })
 
 const OLD_STATE = /State: `PROGRESS\.md` \(feature list \+ session log\) until the first release,\s+then GitHub issues labelled `forge` \+ PRs\./
 const OLD_START = /1\. Read `PROGRESS\.md` — especially "Next session should"\. After the first release:\s+`gh issue list --label forge` and the latest PR's handoff comment\./
 const NEW_STATE = 'State is derived, never kept in a file: `feat(F#)` commits and\nopen PRs (`/forge:status`).'
-const NEW_START = '1. Run `node "$FORGE_HOME/scripts/forge-features.mjs"` (or `/forge:status`) and read\n   "Next session should" in the open PR\'s body.'
+const NEW_START = '1. If forge is installed: `/forge:status` (Codex `$forge-status`, OpenCode `/forge-status`).\n   Then read "Next session should" in the open PR\'s body.'
 
-function migrate(dir, features, landed, ref, given) {
-  if (landed.size) { console.log('forge-features: feat(F#) commits exist; nothing to migrate'); return }
+function migrate(dir, features, landed, ref, given, dryRun) {
+  const prior = baselineOn(dir, ref) || baselineOn(dir, 'HEAD')
+  if (landed.size || prior) {
+    console.log(prior && !landed.size ? `forge-features: already migrated (${prior}); push or merge that commit` : 'forge-features: feat(F#) commits exist; nothing to migrate')
+    return
+  }
   if (spawnSync('git', ['diff', '--cached', '--quiet'], { cwd: dir }).status !== 0) {
     console.error('forge-features: staged changes; commit or unstage them first')
     process.exit(1)
@@ -164,9 +179,9 @@ function migrate(dir, features, landed, ref, given) {
   let done = given
   if (!done) {
     const ids = new Set(legacyDone(legacySources(dir, ref) || ''))
+    // Only an explicit F# marker counts: a name-only title may match a renamed feature.
     for (const i of closedIssues(dir)) {
-      const id = i.title.match(/^(F\d+):/)?.[1] || i.body.match(/Moved from PROGRESS\.md \((F\d+)\)/)?.[1] ||
-        features.find(f => f.name.toLowerCase() === i.title.trim().toLowerCase())?.id
+      const id = i.title.match(/^(F\d+):/)?.[1] || i.body.match(/Moved from PROGRESS\.md \((F\d+)\)/)?.[1]
       if (id) ids.add(id)
     }
     done = [...ids].filter(id => known.has(id))
@@ -176,16 +191,31 @@ function migrate(dir, features, landed, ref, given) {
     process.exit(2)
   }
   done.sort((a, b) => Number(a.slice(1)) - Number(b.slice(1)))
+  const trailer = `Forge-Feature: ${done.join(',')}`
   const agents = join(dir, 'AGENTS.md')
-  if (existsSync(agents)) {
-    const src = readFileSync(agents, 'utf8')
-    const next = src.replace(OLD_STATE, NEW_STATE).replace(OLD_START, NEW_START)
-    if (next !== src) { writeFileSync(agents, next); run('git', ['add', 'AGENTS.md'], dir) }
-    if (/PROGRESS\.md/.test(next)) console.log('NOTE: AGENTS.md still names PROGRESS.md; point its State lines at /forge:status by hand')
+  const src = existsSync(agents) ? readFileSync(agents, 'utf8') : null
+  let next = src
+  if (src !== null) {
+    if (spawnSync('git', ['diff', '--quiet', '--', 'AGENTS.md'], { cwd: dir }).status !== 0) {
+      console.log('NOTE: AGENTS.md has uncommitted edits; left as is, point its State lines at /forge:status by hand')
+    } else {
+      next = src.replace(OLD_STATE, NEW_STATE).replace(OLD_START, NEW_START)
+      if (/PROGRESS\.md/.test(next)) console.log('NOTE: AGENTS.md still names PROGRESS.md; point its State lines at /forge:status by hand')
+    }
   }
-  const subject = `feat(${done.join(',')}): landed before derived state`
-  run('git', ['commit', '-q', '--allow-empty', '-m', subject], dir)
-  console.log(subject)
+  if (dryRun) {
+    console.log(`${BASELINE}\n\n${trailer}${next !== src ? '\n(AGENTS.md: State lines updated)' : ''}`)
+    return
+  }
+  if (next !== src) { writeFileSync(agents, next); run('git', ['add', 'AGENTS.md'], dir) }
+  const c = spawnSync('git', ['commit', '-q', '--allow-empty', '-m', BASELINE, '-m', trailer], { cwd: dir, encoding: 'utf8' })
+  if (c.status !== 0) {
+    // Nothing half-done: put AGENTS.md back as it was.
+    if (next !== src) { run('git', ['reset', '-q', '--', 'AGENTS.md'], dir, { allowFail: true }); writeFileSync(agents, src) }
+    console.error(`forge-features: the baseline commit failed; nothing changed\n${c.stderr}`)
+    process.exit(1)
+  }
+  console.log(`${BASELINE}\n\n${trailer}`)
 }
 
 function main(argv) {
@@ -199,7 +229,7 @@ function main(argv) {
   const features = parseSpecFeatures(readFileSync(spec, 'utf8'))
   const ref = defaultRef(dir)
   const landed = landedIds(readLog(dir, ref), w => console.error(`forge-features: ${w}`))
-  if (argv.includes('--migrate')) return migrate(dir, features, landed, ref, listArg('--migrate'))
+  if (argv.includes('--migrate')) return migrate(dir, features, landed, ref, listArg('--migrate'), argv.includes('--dry-run'))
   if (argv.includes('--issues')) {
     const titles = run('gh', ['issue', 'list', '--label', 'forge', '--state', 'all', '--limit', '1000', '--json', 'title', '--jq', '.[].title'], dir, { allowFail: true })
     const todo = pendingIssues(features, landed, titles.split('\n').filter(Boolean), listArg('--issues'))
@@ -214,7 +244,9 @@ function main(argv) {
     return
   }
   if (!landed.size && (legacySources(dir, ref) !== null || closedIssues(dir).length)) {
-    console.log('LEGACY: PROGRESS.md product without a feat(F#) commit; run --migrate before anything else')
+    const b = baselineOn(dir, 'HEAD')
+    console.log(b ? `LEGACY: baseline ${b} is on this branch, not yet on the default branch; push or merge it`
+      : 'LEGACY: PROGRESS.md product without a feat(F#) commit; run --migrate (--dry-run first) before anything else')
   }
   for (const f of features) {
     const state = landed.has(f.id) ? `landed ${landed.get(f.id)}` : 'open'

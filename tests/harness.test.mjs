@@ -4,7 +4,7 @@
 // invariant here so a later edit can't silently regress it.
 import { test, suite } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, existsSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, cpSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, cpSync, chmodSync } from 'node:fs'
 import { execSync, execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
@@ -975,6 +975,12 @@ suite('derived state: no PROGRESS.md', () => {
     assert.deepEqual(features.map(f => f.section), ['V1', 'V1', 'V1', 'Later'], 'each feature knows its spec section')
     const todo = pendingIssues(features, new Map([['F1', 'a1']]), ['Export', 'F9: Sync'])
     assert.deepEqual(todo.map(t => t.id), ['F3'], 'landed, name-only legacy titles and F# titles are skipped')
+    const squash = landedIds([
+      { sha: 's3', text: 'feat(F7): export again' },
+      { sha: 's2', text: 'feat(F1,F7): delivery\n\n* feat(F7): export\n* revert(F7): broke login\n\nForge-Feature: F5, F6\nForge-Revert: F6' },
+    ])
+    assert.deepEqual([...squash].sort(), [['F1', 's2'], ['F5', 's2'], ['F7', 's3']], 'the latest feat/revert line per ID wins; trailers count the same')
+    assert.equal(landedIds([{ sha: 's2', text: 'feat(F7): x\n* revert(F7): y' }]).has('F7'), false, 'a revert line later in a squash body cancels it')
   })
 
   // Real throwaway repos: reverts, the default branch and the legacy migration are checked on git.
@@ -1020,13 +1026,31 @@ suite('derived state: no PROGRESS.md', () => {
     const r = product()
     try {
       writeFileSync(join(r.dir, 'PROGRESS.md'), '- [x] F1 — Login — **T2** — signs in\n- [X] F3 — Admin — **T3** — list\n- [ ] F2 — Export — **T1** — CSV\n')
-      writeFileSync(join(r.dir, 'AGENTS.md'), 'App. State: `PROGRESS.md` (feature list + session log) until the first release,\nthen GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.\n')
+      const oldAgents = 'App. State: `PROGRESS.md` (feature list + session log) until the first release,\nthen GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.\n'
+      writeFileSync(join(r.dir, 'AGENTS.md'), oldAgents)
       r.g('add', '.'); r.commit('docs: progress')
       r.g('rm', '-q', 'PROGRESS.md'); r.commit('chore: move open features to issues') // a retired product
+      const count = () => r.g('rev-list', '--count', 'HEAD')
+      const before = count()
       assert.match(r.cli(), /^LEGACY: /m, 'a legacy product is flagged before anything else')
-      assert.match(r.cli('--migrate'), /feat\(F1,F3\): landed before derived state/)
-      assert.equal(r.g('log', '-1', '--format=%s'), 'feat(F1,F3): landed before derived state')
+      assert.match(r.cli('--migrate', '--dry-run'), /Forge-Feature: F1,F3/, 'the dry run shows the IDs')
+      assert.equal(count(), before, 'the dry run commits nothing')
+      const hook = join(r.dir, '.git', 'hooks', 'commit-msg')
+      writeFileSync(hook, '#!/bin/sh\nexit 1\n'); chmodSync(hook, 0o755)
+      assert.throws(() => r.cli('--migrate'), 'a rejected commit fails the migration')
+      assert.equal(readFileSync(join(r.dir, 'AGENTS.md'), 'utf8'), oldAgents, 'AGENTS.md is restored')
+      assert.equal(r.g('status', '--porcelain'), '', 'nothing left staged or half-done')
+      rmSync(hook)
+      r.g('checkout', '-q', '-b', 'chore/migrate')
+      r.cli('--migrate')
+      assert.equal(r.g('log', '-1', '--format=%s'), 'feat(forge): landed before derived state')
+      assert.match(r.g('log', '-1', '--format=%b'), /^Forge-Feature: F1,F3$/m, 'the IDs ride in a trailer')
       assert.match(readFileSync(join(r.dir, 'AGENTS.md'), 'utf8'), /State is derived/, 'the product AGENTS.md State line is updated')
+      assert.match(r.cli(), /^LEGACY: .*push or merge/m, 'a baseline not yet on the default branch is named')
+      const migrated = count()
+      r.cli('--migrate')
+      assert.equal(count(), migrated, 'a second --migrate on the same branch does not loop')
+      r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--ff-only', 'chore/migrate')
       const out = r.cli()
       assert.doesNotMatch(out, /^LEGACY/m)
       assert.match(state(out, 'F1'), /^landed/); assert.match(state(out, 'F3'), /^landed/)
