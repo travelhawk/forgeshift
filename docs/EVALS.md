@@ -100,8 +100,8 @@ copies before any agent runs.
 is checked and a foreign plugin fails the run. Skills in the user's own skill folder are not filtered by these
 flags (`--safe-mode` would drop `--plugin-dir` too). The agent's shell is not sandboxed:
 `allowedTools` in a case is reviewed like code. On Unix a run's process group is killed when
-it ends or times out; on Windows only a run that times out gets `taskkill /T`, so a worker it
-leaves behind can survive. Cleanup errors never fail the bench. Claude Code only:
+it ends or times out; on Windows `taskkill /T` ends our own child's tree once the result is read
+(or on timeout). Nothing is swept by parent pid, so a worker of a root that already exited survives. Cleanup errors never fail the bench. Claude Code only:
 Codex and OpenCode installs carry no `evals/`, so a retro there reports bench-dependent changes
 as unproven.
 
