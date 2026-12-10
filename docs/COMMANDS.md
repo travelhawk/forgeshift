@@ -11,7 +11,7 @@ costs. The behaviour itself is in the files named below.
 |---|---|---|---|
 | **Skill** `skills/<name>/SKILL.md` | In your session; the agent follows the playbook and pauses at its gates | Yes | about one session |
 | **Agent** `agents/forge-*.md` | Delegated to by skills; own prompt, tools and model | No — sees only its brief | one turn each |
-| **Workflow** `workflows/<name>.js` | Outside the chat: Claude's Workflow tool, or `bin/forge-run.mjs` on any host | No | 5–30x |
+| **Workflow** `workflows/<name>.js` (lane-driven: `internal-workflows/`) | Outside the chat: Claude's Workflow tool, or `bin/forge-run.mjs` on any host | No | 5–30x |
 
 An agent's empty context is the point: `forge-quench` judges a diff without the builder's
 reasoning, so it does not share the builder's blind spots. A workflow decides in code which
@@ -20,7 +20,8 @@ agents run, on which model and effort, and how results combine — so it is repr
 ## When to use what
 
 **One feature → `/forge:feature`. New ideas → `/forge:next`. An already-spec'd backlog →
-`/forge:build`.** `/forge:feature-pipeline` is the engine the others drive; you rarely call it.
+`/forge:build`.** The `feature-pipeline` workflow is the engine `/forge:build` drives; the
+`release-gate` workflow runs inside `/forge:ship`. Neither has its own skill.
 
 | Situation | Command |
 |---|---|
@@ -29,13 +30,13 @@ agents run, on which model and effort, and how results combine — so it is repr
 | Next version of a product | `/forge:next <ideas>` |
 | One feature or a focused task (no backlog or issue needed) | `/forge:feature F3` · `/forge:feature <task in words>` |
 | Whole backlog, hands-off | `/forge:build` |
-| A bug · a bug that survived two attempts | `/forge:fix` · `/forge:debug-hard` |
+| A bug · a bug that survived two attempts | `/forge:fix` · `/forge:fix escalate <symptom>` |
 | Review manual work before shipping | `/forge:deep-review` |
 | Before first public deploy | `/forge:harden` |
 | Release | `/forge:ship v0.2.0` |
-| Understand a large codebase | `/forge:understand [question]` |
-| Hard architecture decision | `/forge:design-panel <brief>` |
-| Session end · a run died mid-way | `/forge:status` · `/forge:resume` |
+| Understand code you did not write · what changed since X · a snapshot for the repo | `/forge:understand [question]` · `/forge:understand since main~20` · `/forge:understand share` |
+| Hard architecture decision (decides, builds nothing) | `/forge:decision-panel <brief>` |
+| Session end · a run died mid-way | `/forge:status` · `/forge:status resume` |
 | After a milestone | `/forge:retro` |
 
 ## Rules of thumb

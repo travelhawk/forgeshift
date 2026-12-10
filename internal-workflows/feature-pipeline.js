@@ -1,7 +1,7 @@
 export const meta = {
   name: 'feature-pipeline',
   description: 'Build independent features in parallel: one agent per feature in its own worktree; T1 features get a fresh security pass',
-  whenToUse: 'A batch of INDEPENDENT features in a git repo with at least one commit; dependent features belong in one entry. Args: {dir: "<product path>", forge_home, features: [...], context, known_failures}. dir pins the target repo (without it the session working directory is the target). An entry is a string (tier T2 by default; "[T1] add password reset" sets it) or {feature, tier, done_criteria}. The tier sets build depth and whether a security pass follows (docs/RISK-TIERS.md). known_failures names the tests already red at baseline. If args may not arrive intact, write the same object to feature-pipeline.input.json in the target repo root; it is read as a fallback.',
+  whenToUse: 'A batch of INDEPENDENT features in a git repo with at least one commit; dependent features belong in one entry. Args: {dir: "<product path>", forge_home, features: [...], context, known_failures}. dir pins the target repo (without it the session working directory is the target). An entry is a string (tier T2 by default; "[T1] add password reset" sets it) or {id, feature, tier, done_criteria}; id is the spec ID (F3), required for spec features. The tier sets build depth and whether a security pass follows (docs/RISK-TIERS.md). known_failures names the tests already red at baseline. If args may not arrive intact, write the same object to feature-pipeline.input.json in the target repo root; it is read as a fallback.',
   phases: [
     { title: 'Build', detail: 'one agent per feature: plans inline, tests first, commits to its own branch' },
     { title: 'Verify', detail: 'T1: one fresh-context security pass. Sensitive surfaces a T2/T3 builder names are returned for the finish review; the rest is checked at the merge gate and the finish review' },
@@ -46,7 +46,7 @@ else if (a && typeof a === 'object' && Array.isArray(a.features)) {
   features = a.features; context = a.context || ''
   knownRed = a.known_failures || a.knownRed || ''
 }
-// Every entry becomes {feature, tier, done_criteria}. An untagged entry is T2: it must
+// Every entry becomes {id, feature, tier, done_criteria}. An untagged entry is T2: it must
 // never fall silently to the lightest depth.
 const TIERS = new Set(['T1', 'T2', 'T3'])
 const coerceTier = t => (t && TIERS.has(String(t).toUpperCase()) ? String(t).toUpperCase() : 'T2')
@@ -54,10 +54,13 @@ const normalize = list => list.map(f => {
   if (typeof f === 'string') {
     const s = f.trim()
     const m = s.match(/^\[(T[123])\]\s*(.+)$/i)
-    return m ? { feature: m[2].trim(), tier: m[1].toUpperCase(), done_criteria: null } : { feature: s, tier: 'T2', done_criteria: null }
+    return m ? { id: null, feature: m[2].trim(), tier: m[1].toUpperCase(), done_criteria: null } : { id: null, feature: s, tier: 'T2', done_criteria: null }
   }
   if (f && typeof f === 'object' && typeof f.feature === 'string') {
-    return { feature: f.feature.trim(), tier: coerceTier(f.tier), done_criteria: Array.isArray(f.done_criteria) ? f.done_criteria : null }
+    return {
+      id: typeof f.id === 'string' && /^F\d+$/.test(f.id.trim()) ? f.id.trim() : null,
+      feature: f.feature.trim(), tier: coerceTier(f.tier), done_criteria: Array.isArray(f.done_criteria) ? f.done_criteria : null,
+    }
   }
   return null
 }).filter(f => f && f.feature.length)
@@ -110,16 +113,17 @@ const WT = SCRIPTS ? `bash "${SCRIPTS}/forge-worktree.sh"` : null
 
 const buildWorktree = i => WT
   ? `Create your ISOLATED worktree with one command from the target repo:\n` +
-    `  ${WT} new-build ${i + 1}\n` +
-    `It prints BRANCH=<branch> and WORKTREE=<abs path>. Do ALL work in that WORKTREE (install dependencies ` +
+    `  ${WT} new-build ${i + 1}${TARGET ? ` "${TARGET}"` : ''}\n` +
+    `It prints BRANCH=<branch>, WORKTREE=<abs path> and BASE=<sha>. Do ALL work in that WORKTREE (install dependencies ` +
     `there if the project needs them) and report BRANCH as the exact branch name. When done — also on ` +
     `failure — cd back to the target repo and run: ${WT} clean "<the WORKTREE path>" (the branch survives). ` +
     `Only if the script is missing or errors: git worktree add ../wf-build-${i + 1}-<suffix> -b ` +
-    `feature/wf-${i + 1}-<suffix> yourself.`
+    `feature/wf-${i + 1}-<suffix> yourself, and record git rev-parse HEAD in it as BASE before your first commit.`
   : `Work in an ISOLATED git worktree you create yourself: from the target repo run git worktree add ` +
     `../wf-build-${i + 1}-<suffix> -b feature/wf-${i + 1}-<suffix>, <suffix> being a short random alphanumeric ` +
     `string you generate. Never reuse an existing feature/wf-* branch. Do ALL work in that worktree (install ` +
-    `dependencies there if the project needs them). Report the exact branch name. When done — also on ` +
+    `dependencies there if the project needs them). Before your first commit, record git rev-parse HEAD in it ` +
+    `as BASE. Report the exact branch name. When done — also on ` +
     `failure — remove the worktree from the main repo (git worktree remove --force <path>); the branch survives.`
 
 const detachedWorktree = (i, branch) => (WT
@@ -146,7 +150,7 @@ const BUILD = {
     evidence: { type: 'string', description: 'The test commands you ran here and their result, one line each' },
     deviations: { type: 'array', items: { type: 'string' }, description: 'Where and why the build deviated from a done-criterion' },
     sensitive_surfaces: { type: 'array', items: { type: 'string' }, description: 'Security-sensitive surfaces your diff touches. Empty for ordinary UI/CRUD/formatting.' },
-    pr_title: { type: 'string', description: 'Imperative, <= 72 chars, NAMES THE USER-VISIBLE VALUE the feature delivers, not the internal task id — "Add password reset via email link", not "wire up F7"' },
+    pr_title: { type: 'string', description: 'feat(<id>): then imperative, <= 72 chars, NAMES THE USER-VISIBLE VALUE the feature delivers — "feat(F7): Add password reset via email link", not "feat(F7): wire up F7"' },
     pr_body: { type: 'string', description: 'Markdown, sections in order: "## What & why" · "## How to review" (the 1-3 files to read first and the behavior to exercise) · "## Evidence" (the test commands and results from THIS run, verbatim) · the done-criteria as a checklist' },
   },
 }
@@ -179,7 +183,8 @@ const TEST_DEPTH = {
 const securityCheck = (i, branch, f) => agent(
   `Fresh-context SECURITY verification of a HIGH-RISK (T1) feature. ` +
   `You did not build it; the builder's report is a claim, not evidence. ${detachedWorktree(i, branch)} ` +
-  `Read the diff (git diff --merge-base HEAD "${branch}" from the target repo) and the code it touches. Hunt ` +
+  `Read the diff (git diff --merge-base HEAD "${branch}" from the target repo, not from the detached worktree ` +
+  `where it is empty) and the code it touches. Hunt ` +
   `for real, reachable vulnerabilities: broken or missing authz/authn, tenant/user-boundary escapes, data the ` +
   `caller must not see, injection, secrets in code, unsafe deserialization, path traversal / SSRF on external ` +
   `input, missing signature or idempotency checks on webhooks, session/token handling flaws. ` +
@@ -211,15 +216,19 @@ const results = await pipeline(
     `a server or test you start reads PORT, else picks a free one. Your gate is typecheck, lint and the ` +
     `tests covering YOUR diff — not the full suite (it belongs to the merge gate and starves sibling builds). ` +
     `tests_passing is true only for a test run you executed here; a syntax check or a runner that failed to ` +
-    `start does not count. Do NOT tick PROGRESS.md or any tracker checkbox — the merge step ticks them with ` +
-    `evidence. ` + knownRedNote +
+    `start does not count. ` +
+    (f.id
+      ? `Every commit subject starts feat(${f.id}): , and so does pr_title; that is how done is derived, there is no tracker file to tick. `
+      : `This entry has no spec ID (an ad-hoc task): conventional commit subjects without an ID; there is no tracker file to tick. `) +
+    knownRedNote +
     `If a done-criterion proves wrong or contradictory, pick the reading that fits the code and record it in ` +
     `deviations. Commit to your feature branch only: no push, no PR, no merge.\n\n` +
     `Return the PR title and body as DATA; the orchestrator opens the PR. EVIDENCE RULE: a done-criterion you ` +
     `could not prove with a test here stays OPEN in the body's checklist with the reason — never ticked. ` +
     (f.tier === 'T1'
       ? `sensitive_surfaces: leave it empty, a security pass follows anyway.`
-      : `sensitive_surfaces: after committing, read your own diff (git diff --merge-base HEAD <your branch>) and ` +
+      : `sensitive_surfaces: after committing, read your own diff (git diff <BASE> <your branch>; ` +
+        `--merge-base HEAD is empty inside your own worktree) and ` +
         `name each security-sensitive surface in it — authn/authz, a tenant or user data boundary, raw SQL or ` +
         `shell/eval, secret or token handling, a webhook or external-input parser, file paths or URLs from user ` +
         `input, crypto, output another program interprets. Name it even when you handled it well: naming only ` +
@@ -232,7 +241,7 @@ const results = await pipeline(
     if (!b) return null
     const surfaces = f.tier === 'T1' ? [] : (Array.isArray(b.sensitive_surfaces) ? b.sensitive_surfaces : [])
     const row = (verdict, issues, sec) => ({
-      feature: f.feature, tier: f.tier, build: b, surfaces,
+      id: f.id, feature: f.feature, tier: f.tier, build: b, surfaces,
       escalated: f.tier !== 'T1' && surfaces.length > 0,
       refused: (b.deviations || []).some(d => /^REFUSED:/.test(d)),
       check: {
@@ -257,7 +266,7 @@ const results = await pipeline(
 
 // Index-aligned: a feature whose build died must not vanish from the report.
 const lost = features
-  .map((f, i) => (!results[i] ? { feature: f.feature, tier: f.tier, branch: null, issues: ['build agent failed'] } : null))
+  .map((f, i) => (!results[i] ? { id: f.id, feature: f.feature, tier: f.tier, branch: null, issues: ['build agent failed'] } : null))
   .filter(Boolean)
 const done = results.filter(Boolean)
 
@@ -280,7 +289,7 @@ const spend = (typeof budget !== 'undefined' && budget && typeof budget.spent ==
   : null
 if (spend) log(`spend: ${Math.round(spend.output_tokens / 1000)}k output tokens` + (spend.target ? ` of a ${Math.round(spend.target / 1000)}k target` : ''))
 
-const out = r => ({ feature: r.feature, tier: r.tier, escalated: r.escalated, security_surfaces: r.surfaces, branch: r.build.branch, summary: r.build.summary, pr_title: r.build.pr_title, pr_body: r.build.pr_body, evidence: r.check.evidence, security: r.check.security })
+const out = r => ({ id: r.id, feature: r.feature, tier: r.tier, escalated: r.escalated, security_surfaces: r.surfaces, branch: r.build.branch, summary: r.build.summary, pr_title: r.build.pr_title, pr_body: r.build.pr_body, evidence: r.check.evidence, security: r.check.security })
 return {
   target: TARGET,
   spend,

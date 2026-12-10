@@ -1,4 +1,5 @@
 workflows/*.js text eol=lf
+internal-workflows/*.js text eol=lf
 bin/* text eol=lf
 scripts/*.sh text eol=lf
 *.md text eol=lf

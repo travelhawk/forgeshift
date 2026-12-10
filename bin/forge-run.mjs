@@ -14,6 +14,7 @@ import { dirname, join, resolve, isAbsolute } from 'node:path'
 import { randomBytes } from 'node:crypto'
 import { runWorkflow, makeHostAgent, runsHome, nativePath, killAll } from '../lib/runtime.mjs'
 import { HOSTS, TIERS, installedHosts, pickHost, loadConfig, resolveModel, unmappedTiers, which } from '../lib/hosts.mjs'
+import { workflowFile } from '../lib/workflow-paths.mjs'
 
 const FORGE_HOME = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const die = msg => { console.error(`forge-run: ${msg}`); process.exit(2) }
@@ -83,13 +84,13 @@ if (positional[0] === 'agent') {
 
 // --- a workflow ----------------------------------------------------------------------
 const wf = positional[0]
-const scriptPath = wf.endsWith('.js') ? (isAbsolute(nativePath(wf)) ? nativePath(wf) : resolve(wf)) : join(FORGE_HOME, 'workflows', `${wf}.js`)
-if (!existsSync(scriptPath)) die(`no such workflow: ${scriptPath}`)
+const scriptPath = wf.endsWith('.js') ? (isAbsolute(nativePath(wf)) ? nativePath(wf) : resolve(wf)) : workflowFile(FORGE_HOME, wf)
+if (!scriptPath || !existsSync(scriptPath)) die(`no such workflow: ${scriptPath || wf}`)
 
 let args = {}
 if (typeof flags['args-file'] === 'string') {
   const raw = readFileSync(nativePath(flags['args-file']), 'utf8')
-  try { args = JSON.parse(raw) } catch { args = raw } // design-panel takes a plain-text brief
+  try { args = JSON.parse(raw) } catch { args = raw } // decision-panel takes a plain-text brief
 } else if (typeof flags.args === 'string') {
   try { args = JSON.parse(flags.args) } catch { args = flags.args }
 }

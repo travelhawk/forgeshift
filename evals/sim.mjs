@@ -5,6 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
+import { WORKFLOW_DIRS, workflowFile } from '../lib/workflow-paths.mjs'
 
 export const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor
@@ -18,6 +19,25 @@ export function loadSource(relPath, rev = null) {
     if (!relPath.startsWith('workflows/')) throw e
     return show(`.claude/${relPath}`)
   }
+}
+
+// A workflow by name, wherever it lived at that revision: workflows/ or internal-workflows/
+// (feature-pipeline and release-gate moved there in 0.15), or .claude/workflows/ before
+// 2026-09-19, under its former name if it was renamed. At HEAD a name found nowhere
+// throws, so the gate still fails closed on it.
+const FORMER_NAMES = { 'decision-panel': 'design-panel' } // renamed in 0.15
+export function loadWorkflow(name, rev = null) {
+  if (!rev) {
+    const f = workflowFile(ROOT, name)
+    if (!f) throw new Error(`no such workflow: ${name}`)
+    return readFileSync(f, 'utf8')
+  }
+  for (const n of [name, FORMER_NAMES[name]].filter(Boolean)) {
+    for (const d of WORKFLOW_DIRS) {
+      try { return loadSource(`${d}/${n}.js`, rev) } catch { /* next */ }
+    }
+  }
+  throw new Error(`workflow ${name} absent at ${rev}`)
 }
 
 // Run a workflow script body with the API stubbed. responder(prompt, opts) is
@@ -127,7 +147,7 @@ export const featurePipelineResponder = (overrides = {}) => (prompt, opts) => {
   return null
 }
 
-export const designPanelResponder = (overrides = {}) => (prompt, opts) => {
+export const decisionPanelResponder = (overrides = {}) => (prompt, opts) => {
   const l = opts.label || ''
   if (l in overrides) return overrides[l]
   if (l.startsWith('preflight')) return preflightOK
@@ -188,11 +208,11 @@ export const CASES = [
     ],
   },
   {
-    wf: 'design-panel', scenario: 'design-panel', note: 'default panel',
+    wf: 'decision-panel', scenario: 'decision-panel', note: 'default panel',
     quality: r => [{ metric: 'final design produced', value: r.design ? 1 : 0, better: 'higher' }],
   },
   {
-    wf: 'design-panel', scenario: 'design-panel-wide', note: 'panel: wide',
+    wf: 'decision-panel', scenario: 'decision-panel-wide', note: 'panel: wide',
     quality: r => [{ metric: 'final design produced', value: r.design ? 1 : 0, better: 'higher' }],
   },
   {
@@ -220,7 +240,7 @@ export const SCENARIOS = {
     },
     responder: featurePipelineResponder,
   },
-  'design-panel': { args: { dir: DIR, brief: 'design the sync engine' }, responder: designPanelResponder },
-  'design-panel-wide': { args: { dir: DIR, brief: 'design the sync engine', panel: 'wide' }, responder: designPanelResponder },
+  'decision-panel': { args: { dir: DIR, brief: 'design the sync engine' }, responder: decisionPanelResponder },
+  'decision-panel-wide': { args: { dir: DIR, brief: 'design the sync engine', panel: 'wide' }, responder: decisionPanelResponder },
   'release-gate': { args: { dir: DIR, context: 'v1.0.0' }, responder: releaseGateResponder },
 }

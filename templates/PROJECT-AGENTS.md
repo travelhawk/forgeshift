@@ -5,16 +5,16 @@
      apply the pruning test to every line: "would removing this cause mistakes?" -->
 
 <One sentence: what this product is.> Spec: `docs/SPEC.md` (intent, scope,
-done-criteria). State: `PROGRESS.md` (feature list + session log) until the first release,
-then GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.
+done-criteria, features F#). State is derived, never kept in a file: `feat(F#)` commits and
+open PRs (`/forge:status`). Decisions: `docs/adr/`.
 
 Team standards: <link or path to the team playbook, or "none">. Branching, commits, PR text,
 review and CI follow this file and that playbook; the forge harness defers to them.
 
 ## Session start
 
-1. Read `PROGRESS.md` — especially "Next session should". After the first release:
-   `gh issue list --label forge` and the latest PR's handoff comment.
+1. If forge is installed: `/forge:status` (Codex `$forge-status`, OpenCode `/forge-status`).
+   Then read "Next session should" in the open PR's body.
 2. Run the smoke test: `<command>` — green before new work starts.
 3. One feature per session unless features are trivially small.
 
@@ -37,6 +37,11 @@ Rationale: `docs/adr/001-stack.md`.
 
 ## Conventions (only the ones that differ from framework defaults)
 
+- A commit that completes a spec feature starts `feat(F#):`; a PR delivering several lists them
+  all, `feat(F1,F3): ...`. Where commit conventions forbid that, a `Forge-Feature: F3` trailer
+  (`Forge-Revert: F2` to cancel) does the same. Lost an ID?
+  `git commit --allow-empty -m "feat(F3): landed in <sha>"`.
+
 - <e.g. server components by default; "use client" only for interactivity>
 - <e.g. DB access only through src/db/queries/ — never raw client in routes>
 - <e.g. all times UTC in DB, localized at render>
@@ -45,8 +50,8 @@ Rationale: `docs/adr/001-stack.md`.
 
 - Never weaken a test to pass it. Evidence before "done" claims.
 - A feature's gate: typecheck + lint + the tests covering its diff. The full suite is the merge gate.
-- High-risk changes get a fresh-context review before merge; everything gets the review at
-  the end of a build.
+- A feature PR gets a fresh-context review first; high-risk changes also get a security
+  pass; a build gets its review over everything at the end.
 - **Test budget.** New test cases per feature: high risk ≤ 8, normal ≤ 4, low risk 1.
   Suite time: fast suite ≤ <60 s>, full suite incl. e2e ≤ <5 min>. Over budget: merge or
   prune tests that prove the same thing before adding more.

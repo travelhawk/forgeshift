@@ -6,7 +6,7 @@
                  ┌──────────▼──────────┐
                  │   BUILD             │  /forge:feature (one focused task) ·
                  │  plan → test →      │  /forge:build (whole backlog) ·
-                 │  build → verify     │  feature-pipeline (raw batch)
+                 │  build → verify     │  feature-pipeline (inside build)
                  └──────────┬──────────┘
                             │  deep-review (inside build) · /forge:harden before exposure
                             ▼
@@ -19,14 +19,14 @@
                   feedback → /forge:next → next version → loop
 ```
 
-Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:debug-hard`.
+Bugs go to `/forge:fix`; one that survives two attempts goes to `/forge:fix escalate`.
 `/forge:adopt` brings an existing repo into the loop.
 
 ## Concepts — four different things
 
 | | Is | Lives in |
 |---|---|---|
-| **Feature** | A capability the user notices. Sets the done-criteria and the risk tier. | `docs/SPEC.md`, the tracker row |
+| **Feature** | A capability the user notices. Sets the done-criteria and the risk tier. | `docs/SPEC.md` |
 | **Work package** | A technically coherent unit of implementation: one builder, one branch. A feature is one or more; a package can serve several small features. | `.agents/forge/run.json`, the branch |
 | **Wave** | An execution grouping: packages that can run in parallel. Absent when nothing is parallel. | `.agents/forge/run.json` |
 | **PR** | A meaningful change a reviewer can judge on its own. | GitHub |
@@ -54,7 +54,7 @@ fresh read of the code, so it is spent only where a fresh context buys something
 
 | Reason | Where | Small product | Large product |
 |---|---|---|---|
-| **Independent check** — the builder never judges its own work | finish review; T1 security pass; harden audit and its one fix review | quick review (2) + audit if exposed (1, +1 if it found fixes) | full review (~9) + one pass per T1 feature + audit (1, +1 if it found fixes) |
+| **Independent check** — the builder never judges its own work | finish review; `/forge:feature` review before its PR; T1 security pass; harden audit and its one fix review | quick review (2) + audit if exposed (1, +1 if it found fixes) | full review (~9) + one pass per T1 feature + audit (1, +1 if it found fixes) |
 | **Real parallelism** | builders of independent features | none: built in order | one per parallel feature |
 | **Context protection** | anything that would flood the session | the session's call | the session's call |
 
@@ -96,7 +96,7 @@ commits and PRs, run checks, review and fix its own work, and prepare deploy art
 
 A one-way door found mid-run stops the run and batches the question. No approval for phase transitions,
 status, or reversible technical choices; those are decided and logged. How each
-stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/<name>.js`).
+stage works is in its skill (`skills/<name>/SKILL.md`) and workflow (`workflows/` or `internal-workflows/<name>.js`).
 Validation depth per feature: `RISK-TIERS.md`.
 
 | Gate | What blocks |

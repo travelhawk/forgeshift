@@ -8,8 +8,8 @@ projects/
 .claude/agent-memory-local/
 
 # Local agent state. forge's run state (.agents/forge/run.json, written by /forge:build and
-# /forge:next, read by /forge:resume) lives here. Local-only in every repo (product AND
-# harness): git branches + PROGRESS.md are the source of truth, this is just the
+# /forge:next, read by /forge:status resume) lives here. Local-only in every repo (product AND
+# harness): git branches and PRs are the source of truth, this is just the
 # accelerator map. Products gitignore it too (kickoff wires that in). Only the forge
 # subfolder: the rest of .agents/ (project skills) is versioned. .forge/ is where older
 # runs left it.

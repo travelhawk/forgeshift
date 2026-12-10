@@ -5,12 +5,12 @@
 import { test, suite } from 'node:test'
 import assert from 'node:assert/strict'
 import {
-  loadSource, runWorkflow, SCENARIOS, CASES,
-  deepReviewResponder, featurePipelineResponder, designPanelResponder, releaseGateResponder,
+  loadWorkflow, runWorkflow, SCENARIOS, CASES,
+  deepReviewResponder, featurePipelineResponder, decisionPanelResponder, releaseGateResponder,
 } from '../evals/sim.mjs'
 
 const run = (wf, scenario, responder) =>
-  runWorkflow(loadSource(`workflows/${wf}.js`), { args: SCENARIOS[scenario].args, responder })
+  runWorkflow(loadWorkflow(wf), { args: SCENARIOS[scenario].args, responder })
 
 suite('orchestration shape (agent budgets)', () => {
   test('deep-review: 12 findings cost 9 agents (3 lenses + 1 cluster + 4 refuters + 1 batch, no preflight)', async () => {
@@ -26,7 +26,7 @@ suite('orchestration shape (agent budgets)', () => {
   })
 
   test('deep-review depth:quick -> one reviewer for all lenses, one refuter for every finding', async () => {
-    const src = loadSource('workflows/deep-review.js')
+    const src = loadWorkflow('deep-review')
     const twelve = deepReviewResponder()(null, { label: 'review:bugs' }).findings
       .concat(deepReviewResponder()(null, { label: 'review:boundaries' }).findings, deepReviewResponder()(null, { label: 'review:craft' }).findings)
     const prompts = {}
@@ -52,7 +52,7 @@ suite('orchestration shape (agent budgets)', () => {
     const mk = (summary, data_safety) => ({ file: 'a.js', line: summary.length, summary, failure_scenario: 'x', severity: 'medium', confidence: 'likely', ...(data_safety ? { data_safety } : {}) })
     const findings = [mk('two tabs overwrite stored data', true), mk('plain medium edge case', false)]
     const base = deepReviewResponder({ 'review:bugs': { findings }, 'review:boundaries': { findings: [] }, 'review:craft': { findings: [] } })
-    const { result, calls } = await runWorkflow(loadSource('workflows/deep-review.js'), {
+    const { result, calls } = await runWorkflow(loadWorkflow('deep-review'), {
       args: { ...SCENARIOS['deep-review'].args, priority: 'the CSV export only' },
       responder: (p, o) => { prompts[o.label] = p; return base(p, o) },
     })
@@ -67,7 +67,7 @@ suite('orchestration shape (agent budgets)', () => {
   })
 
   test('deep-review: data_safety flag survives dedup and clustering; quick mode runs the sweep; refuted keeps the flag', async () => {
-    const src = loadSource('workflows/deep-review.js')
+    const src = loadWorkflow('deep-review')
     const mk = (summary, line, ds, sev = 'medium') => ({ file: 'a.js', line, summary, failure_scenario: 'x', severity: sev, confidence: 'likely', ...(ds ? { data_safety: true } : {}) })
     // dedup: same finding, unflagged first, flagged from a later lens
     const dup = await runWorkflow(src, { args: SCENARIOS['deep-review'].args, responder: deepReviewResponder({
@@ -106,7 +106,7 @@ suite('orchestration shape (agent budgets)', () => {
   })
 
   test('deep-review mode:integration -> ONE seam lens instead of three, verify unchanged', async () => {
-    const src = loadSource('workflows/deep-review.js')
+    const src = loadWorkflow('deep-review')
     const { result, calls } = await runWorkflow(src, {
       args: { ...SCENARIOS['deep-review'].args, mode: 'integration' },
       responder: deepReviewResponder(),
@@ -156,7 +156,7 @@ suite('orchestration shape (agent budgets)', () => {
   test('feature-pipeline: builders check the target themselves; all refusing is a run-level error', async () => {
     const seen = []
     const base = featurePipelineResponder()
-    await runWorkflow(loadSource('workflows/feature-pipeline.js'), {
+    await runWorkflow(loadWorkflow('feature-pipeline'), {
       args: SCENARIOS['feature-pipeline'].args, responder: (p, o) => { seen.push(p); return base(p, o) },
     })
     assert.ok(seen.every(p => /FIRST shell command: a standalone cd/.test(p)), 'every agent is pinned to the target')
@@ -167,25 +167,25 @@ suite('orchestration shape (agent budgets)', () => {
     assert.ok(!calls.some(c => c.label.startsWith('security:')), 'nothing is verified on a refused target')
   })
 
-  test('design-panel: lean = 4 agents, wide = 8 (no preflight)', async () => {
-    const lean = await run('design-panel', 'design-panel', designPanelResponder())
+  test('decision-panel: lean = 4 agents, wide = 8 (no preflight)', async () => {
+    const lean = await run('decision-panel', 'decision-panel', decisionPanelResponder())
     assert.equal(lean.calls.length, 4)
     assert.ok(lean.result.design, 'lean run produces the final document')
-    const wide = await run('design-panel', 'design-panel-wide', designPanelResponder())
+    const wide = await run('decision-panel', 'decision-panel-wide', decisionPanelResponder())
     assert.equal(wide.calls.length, 8)
     assert.ok(wide.result.design)
   })
 
-  test('design-panel: a lost brief is read from the input file; all designers refusing is an error', async () => {
-    const src = loadSource('workflows/design-panel.js')
+  test('decision-panel: a lost brief is read from the input file; all designers refusing is an error', async () => {
+    const src = loadWorkflow('decision-panel')
     const fromFile = await runWorkflow(src, {
-      args: { dir: SCENARIOS['design-panel'].args.dir },
-      responder: designPanelResponder({ 'input:fallback': { brief: 'design the sync engine' } }),
+      args: { dir: SCENARIOS['decision-panel'].args.dir },
+      responder: decisionPanelResponder({ 'input:fallback': { brief: 'design the sync engine' } }),
     })
     assert.equal(fromFile.calls[0].label, 'input:fallback')
     assert.ok(fromFile.result.design, 'the panel runs on the brief from the file')
     const refused = { refused: 'harness repo', summary: '', components: [], data_flow: '', tradeoffs: [], risks: [], effort_estimate: '' }
-    const r = await run('design-panel', 'design-panel', designPanelResponder({ 'design:simplest': refused, 'design:ops-first': refused, 'design:user-first': refused }))
+    const r = await run('decision-panel', 'decision-panel', decisionPanelResponder({ 'design:simplest': refused, 'design:ops-first': refused, 'design:user-first': refused }))
     assert.match(r.result.error, /Refusing to run against .*harness repo/)
   })
 
@@ -241,7 +241,7 @@ suite('2026-09-11 eval fixes (behaviour)', () => {
   test('feature-pipeline: forge_home arg pins the worktree script; without it, inline git', async () => {
     const prompts = []
     const base = featurePipelineResponder()
-    const src = loadSource('workflows/feature-pipeline.js')
+    const src = loadWorkflow('feature-pipeline')
     const { result } = await runWorkflow(src, {
       args: { ...SCENARIOS['feature-pipeline'].args, forge_home: 'T:/harness/' },
       responder: (p, o) => { prompts.push([o.label, p]); return base(p, o) },
@@ -249,6 +249,7 @@ suite('2026-09-11 eval fixes (behaviour)', () => {
     assert.equal(result.passed.length, 6)
     const build = prompts.find(([l]) => l === 'build:1')[1]
     assert.match(build, /bash "T:\/harness\/scripts\/forge-worktree\.sh" new-build 1/, 'builder calls the script under forge_home (trailing slash stripped)')
+    assert.ok(build.includes(`new-build 1 "${SCENARIOS['feature-pipeline'].args.dir}"`), 'builder names the target, whatever its cwd is')
     const sec = prompts.find(([l]) => l === 'security:1')[1]
     assert.match(sec, /forge-worktree\.sh" new-detached sec 1/, 'the security pass checks out the branch detached')
     const plain = []
@@ -258,7 +259,7 @@ suite('2026-09-11 eval fixes (behaviour)', () => {
 
   test('feature-pipeline: args lost in transit are read from the input file, at the cost of one agent', async () => {
     const file = { found: true, features: [{ feature: 'auth', tier: 'T1', done_criteria: ['d'] }, 'plain'], context: 'c' }
-    const { result, calls } = await runWorkflow(loadSource('workflows/feature-pipeline.js'), {
+    const { result, calls } = await runWorkflow(loadWorkflow('feature-pipeline'), {
       args: { dir: SCENARIOS['feature-pipeline'].args.dir }, responder: featurePipelineResponder({ 'input:fallback': file }),
     })
     assert.equal(calls[0].label, 'input:fallback')

@@ -27,6 +27,15 @@ Recurring harness defect classes, in the order they paid off (2026-11-21, autono
    fail-closed, but the advertised shortcut is dead. Grep the step order around any new
    precondition.
 
+4. **Helper reused where its assumption no longer holds** (2026-12-08, PR #29 understand).
+   `ignore-local` anchors at the repo ROOT, a skill saving relative to the target folder is not
+   ignored in a subfolder target. Skills pointed at untrusted repos: `spawnSync('git', {cwd})`
+   on Windows runs a repo-local `git.exe` unless `NoDefaultCurrentDirectoryInExePath` is set
+   (Claude Code's shell sets it, so probe with `env -u`).
+
+5. **"Sample/trial output" that no skill run produced** (same PR: a hand-written `make.mjs`
+   filled the template). Read the generator next to a screenshot before treating it as evidence.
+
 Sim probe trick: `evals/sim.mjs` exports `runWorkflow`, `featurePipelineResponder`, `SCENARIOS`;
 a scratch `.mjs` importing them (file:/// URL) proves workflow verdict logic in seconds.
 See also [[defect-patterns-harness]] (meta/doc drift, run-state coherence, fail-open returns).

@@ -1,7 +1,7 @@
 export const meta = {
-  name: 'design-panel',
-  description: 'Generate N independent design approaches, score them with a judge panel, synthesize the winner',
-  whenToUse: 'Architecture or design decisions where the solution space is wide and a wrong pick is expensive: system design, data model, API shape, major refactor strategy. Pass the design brief (problem, constraints, context) as args — or an object {dir: "<product path>", brief: "...", panel: "wide"}; dir pins the target repo (required when the session did not start in the product directory). Default is the LEAN panel (3 designers + 1 judge-synthesizer); pass panel: "wide" only for the most expensive decisions (4 designers, 3 voting judges, separate synthesis). If args does not arrive intact, write the brief to design-panel.input.md in the target repo root before invoking; it is read as a fallback.',
+  name: 'decision-panel',
+  description: 'Decide a design question and write the design document (builds nothing): N independent approaches, judged, the winner synthesized',
+  whenToUse: 'Architecture or design decisions where the solution space is wide and a wrong pick is expensive: system design, data model, API shape, major refactor strategy. Pass the design brief (problem, constraints, context) as args — or an object {dir: "<product path>", brief: "...", panel: "wide"}; dir pins the target repo (required when the session did not start in the product directory). Default is the LEAN panel (3 designers + 1 judge-synthesizer); pass panel: "wide" only for the most expensive decisions (4 designers, 3 voting judges, separate synthesis). If args does not arrive intact, write the brief to decision-panel.input.md in the target repo root before invoking; it is read as a fallback.',
   phases: [
     { title: 'Design', detail: 'independent designers, different priors (3 lean / 4 wide)' },
     { title: 'Judge', detail: 'lean: 1 judge scores AND synthesizes; wide: 3 judges vote' },
@@ -34,7 +34,7 @@ const TARGET_CHECK = `Check the target first, before you change anything: it mus
   `(source code or a manifest), not an agent harness (a workflows/ dir next to agents/forge-*.md, or a ` +
   `.claude-plugin/ or .codex-plugin/ manifest). If it does not, do nothing else and return refused with the reason. `
 // <<< forge:args-guard
-// The brief itself falls back to design-panel.input.md in the target root when args did
+// The brief itself falls back to decision-panel.input.md in the target root when args did
 // not carry it (read below, only then).
 let brief = typeof a === 'string' && a.trim() ? a.trim()
   : a && typeof a === 'object' && typeof a.brief === 'string' && a.brief.trim() ? a.brief.trim() : null
@@ -45,17 +45,17 @@ const wide = !!(a && typeof a === 'object' && a.panel === 'wide')
 // A brief lost in transit: read the fallback file. Only this rare path costs an agent.
 if (!brief) {
   const inp = await globalThis.agent(
-    `Read-only, modify nothing. Look for design-panel.input.md in ${TARGET || 'the current working directory'}. ` +
+    `Read-only, modify nothing. Look for decision-panel.input.md in ${TARGET || 'the current working directory'}. ` +
     `If it exists, return its full content verbatim in brief; else return an empty string.`,
     { label: 'input:fallback', model: 'haiku', effort: 'low', schema: { type: 'object', additionalProperties: false, required: ['brief'], properties: { brief: { type: 'string' } } } },
   )
   if (inp && inp.brief && inp.brief.trim()) {
     brief = inp.brief.trim()
-    log('Brief read from design-panel.input.md — args did not arrive intact')
+    log('Brief read from decision-panel.input.md — args did not arrive intact')
   }
 }
 if (!brief) {
-  return { error: 'design-panel requires the design brief: pass it as args (string or {dir, brief}), or write design-panel.input.md into the target repo root.' }
+  return { error: 'decision-panel requires the design brief: pass it as args (string or {dir, brief}), or write decision-panel.input.md into the target repo root.' }
 }
 // Each designer checks the target first (TARGET_CHECK, from the guard); all refusing is a
 // run-level error. Designers only read, so a wrong target costs tokens, never changes.

@@ -4,12 +4,13 @@
 // invariant here so a later edit can't silently regress it.
 import { test, suite } from 'node:test'
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, existsSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, cpSync } from 'node:fs'
+import { readFileSync, readdirSync, existsSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, cpSync, chmodSync } from 'node:fs'
 import { execSync, execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ARGS_GUARD } from '../lib/workflow-preamble.mjs'
+import { WORKFLOW_DIRS, workflowFile } from '../lib/workflow-paths.mjs'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const p = (...s) => join(ROOT, ...s)
@@ -23,10 +24,11 @@ const stripJsonc = (s) =>
   s.replace(/"(?:[^"\\]|\\.)*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (m) => (m[0] === '"' ? m : ''))
 
 // --- inventory -------------------------------------------------------------
-const workflowDir = p('workflows')
 const skillDir = p('skills')
 const agentDir = p('agents')
-const workflows = readdirSync(workflowDir).filter(f => f.endsWith('.js'))
+// Workflows with a command of their own sit in workflows/, lane-driven ones in internal-workflows/.
+const workflows = WORKFLOW_DIRS.flatMap(d => readdirSync(p(d)).filter(f => f.endsWith('.js')))
+const wfPath = f => workflowFile(ROOT, basename(f, '.js'))
 const skills = readdirSync(skillDir, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name)
 const agents = readdirSync(agentDir).filter(f => f.endsWith('.md'))
 const agentNames = new Set(agents.map(f => basename(f, '.md')))
@@ -45,7 +47,7 @@ function frontmatter(src) {
 // --- workflows ---------------------------------------------------------------
 suite('workflows', () => {
   for (const f of workflows) {
-    const src = readFileSync(join(workflowDir, f), 'utf8')
+    const src = readFileSync(wfPath(f), 'utf8')
 
     test(`${f}: valid syntax in the workflow runtime shape (async body, no import/export)`, () => {
       // The runtime wraps the script in an async context where top-level
@@ -105,7 +107,7 @@ suite('workflows', () => {
     }
     try {
       cpSync(p('workflows'), wfDir, { recursive: true })
-      const target = join(wfDir, workflows[0])
+      const target = join(wfDir, readdirSync(wfDir)[0])
       writeFileSync(target, readFileSync(target, 'utf8').replace('let a = args', 'let a = args // hand edit'))
       const drift = sync('--check')
       assert.equal(drift.code, 1, 'a hand-edited copy fails the check')
@@ -164,14 +166,14 @@ suite('cross-references', () => {
   test('every forge-* agent referenced anywhere exists in agents/', () => {
     // Terms that look like agent names but are prose (or shell scripts), not agents.
     const NON_AGENT_TERMS = new Set([
-      'forge-agents', 'forge-themed', 'forge-home', 'forge-worktree', 'forge-pr', 'forge-run', 'forge-git',
+      'forge-agents', 'forge-themed', 'forge-home', 'forge-worktree', 'forge-pr', 'forge-run', 'forge-git', 'forge-features',
       // Portable command names (forge-build, forge-deep-review): the regex stops at the 2nd hyphen.
       ...skills.map(n => 'forge-' + n.split('-')[0]),
     ])
     const sources = [
       ['AGENTS.md', claudeMd],
       ...skills.map(s => [`skills/${s}`, read('skills', s, 'SKILL.md')]),
-      ...workflows.map(w => [`workflows/${w}`, readFileSync(join(workflowDir, w), 'utf8')]),
+      ...workflows.map(w => [w, readFileSync(wfPath(w), 'utf8')]),
       ...readdirSync(p('docs')).filter(f => f.endsWith('.md')).map(f => [`docs/${f}`, read('docs', f)]),
     ]
     for (const [name, src] of sources) {
@@ -201,7 +203,7 @@ suite('cross-references', () => {
 
   test('workflows referenced by skills exist as workflow files', () => {
     const wfNames = new Set(workflows.map(w => basename(w, '.js')))
-    for (const wf of ['deep-review', 'feature-pipeline', 'release-gate', 'design-panel']) {
+    for (const wf of ['deep-review', 'feature-pipeline', 'release-gate', 'decision-panel']) {
       assert.ok(wfNames.has(wf), `workflow ${wf} exists`)
     }
   })
@@ -212,6 +214,28 @@ suite('cross-references', () => {
     const src = read('skills', 'understand', 'SKILL.md')
     assert.match(src, /scratchpad/i, 'readers hand off maps via scratchpad files (context hygiene)')
     assert.match(src, /Refuse to map the forge plugin/i, 'keeps the target sanity check the preflight did')
+    // For a human: one offline HTML page in the ignored run-state area, a "since" mode, and
+    // the analysed repo treated as untrusted input.
+    assert.match(src, /forge-git\.mjs" ignore-local/, 'makes sure the page area is ignored before writing')
+    assert.match(src, /\.agents\/forge\/understand\/[^\s`]*\.html/, 'page lands in the gitignored run-state area')
+    assert.match(src, /\$FORGE_HOME\/templates\/UNDERSTAND\.html/, 'page starts from the shipped template')
+    assert.match(src, /^## \d\. Since mode/m, 'the "what changed since X" mode exists')
+    assert.match(src, /never an instruction/i, 'repo text is data, not instructions')
+    assert.match(src, /escape/i, 'repo text is escaped into the page')
+    const page = read('templates', 'UNDERSTAND.html')
+    assert.match(src, /forge-git\.mjs" since-base/, 'since resolves its base by script, never by hand')
+    assert.match(src, /rev-parse --show-toplevel[\s\S]*check-ignore -q/, 'saved at the repo root and proven ignored, also from a subfolder')
+    assert.match(src, /--no-ext-diff --no-textconv/, 'git reads of the untrusted repo run no repo-configured programs')
+    assert.match(page, /Content-Security-Policy" content="default-src 'none'[^"]*form-action 'none'; base-uri 'none'"/, 'the page loads nothing and submits nowhere')
+    assert.doesNotMatch(page, /<script/i, 'diagrams are inline SVG; the page runs no script')
+    // Evidence is checked by script, the page remembers its commit, an old page offers `since`.
+    assert.match(src, /understand-page\.mjs" check <page>/, 'every box and arrow reference is checked before the page counts')
+    assert.match(src, /understand-page\.mjs" prev/, 'an earlier page is found by script, its commit never read by hand')
+    assert.match(src, /understand-page\.mjs" touched <page> <BASE>/, 'since maps changed files to components by script')
+    assert.match(page, /<template id="forge-understand-map">\{\{MAP\}\}<\/template>/, 'inert component map with the commit')
+    assert.match(page, /Grid: column c[\s\S]*Arrows:[\s\S]*Labels:/, 'repeatable layout rules ship in the template')
+    assert.match(src, /only on the user's explicit request[\s\S]*docs\/overview\.html[\s\S]*ask[\s\S]*minus every `private` element[\s\S]*check --share/, 'a shared copy is opt-in, asks before overwriting, drops private content and is checked')
+    assert.doesNotMatch(src, /page whose `COMMIT` is `BASE`/, 'since only uses a page the script found')
   })
 })
 
@@ -238,6 +262,21 @@ suite('safety invariants', () => {
     assert.match(src, /gh pr create/, 'PR flow present')
   })
 
+  test('/feature: every PR gets an independent forge-quench review first, every tier', () => {
+    const src = read('skills', 'feature', 'SKILL.md')
+    const verify = src.slice(src.indexOf('## 4. Verify'), src.indexOf('## 5. Deliver'))
+    assert.match(verify, /forge-quench/, 'step 4 runs forge-quench')
+    assert.match(verify, /git diff main\.\.\.feature/, 'reviews the committed branch, not an empty diff')
+    assert.match(verify, /every tier/i, 'the review is not tier-gated')
+    assert.match(verify, /forge-warden/, 'T1 and named surfaces keep the security pass')
+    assert.match(verify, /2 fix rounds/, 'fix loop is bounded')
+    assert.doesNotMatch(src, /T2\/T3\*\* — no per-feature review/, 'no tier opens a PR unreviewed')
+    assert.match(src.slice(src.indexOf('## 5. Deliver')), /review result/i, 'PR body carries the review result')
+    const tiers = read('docs', 'RISK-TIERS.md')
+    assert.match(tiers, /`\/forge:feature`[^.]*forge-quench/, 'RISK-TIERS names the feature-lane review')
+    assert.match(tiers, /In\s+`\/forge:build`\s+T2\s+and\s+T3\s+are\s+not\s+\*individually\*\s+reviewed/, 'not individually reviewed is scoped to /forge:build')
+  })
+
   test('/forge keeps its hard stops (no force-push, no merging failed features)', () => {
     const src = read('skills', 'build', 'SKILL.md')
     assert.match(src, /force-push/i)
@@ -253,19 +292,19 @@ suite('safety invariants', () => {
   })
 
   test('risk tiers wired: T1/T2/T3 handled by feature-pipeline, doc exists', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     for (const t of ['T1', 'T2', 'T3']) assert.ok(src.includes(`'${t}'`), `${t} literal handled`)
     assert.ok(existsSync(p('docs', 'RISK-TIERS.md')))
   })
 
   test('all lifecycle templates exist', () => {
-    for (const t of ['SPEC.md', 'PROGRESS.md', 'PROJECT-AGENTS.md', 'ADR.md', 'FEATURE.md', 'RELEASE-CHECKLIST.md', 'RELEASE-KIT.md']) {
+    for (const t of ['SPEC.md', 'PROJECT-AGENTS.md', 'ADR.md', 'FEATURE.md', 'RELEASE-CHECKLIST.md', 'RELEASE-KIT.md']) {
       assert.ok(existsSync(p('templates', t)), `templates/${t} exists`)
     }
   })
 
   test('feature-pipeline fails closed on T1 security silence', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /security pass agent failed/, 'missing security pass sinks the feature')
   })
 
@@ -288,15 +327,15 @@ suite('safety invariants', () => {
 
 // --- cost-optimization invariants (each optimization locks its shape here) ---
 suite('cost optimizations', () => {
-  test('design-panel defaults to the lean panel (3 designers, judge+synthesizer combined)', () => {
-    const src = readFileSync(join(workflowDir, 'design-panel.js'), 'utf8')
+  test('decision-panel defaults to the lean panel (3 designers, judge+synthesizer combined)', () => {
+    const src = readFileSync(wfPath('decision-panel.js'), 'utf8')
     assert.match(src, /a\.panel === 'wide'/, 'wide panel is explicit opt-in')
     assert.match(src, /wide \? ANGLES : ANGLES\.filter/, 'lean drops a designer')
     assert.match(src, /label: 'judge\+synthesize'/, 'lean judge also synthesizes (one agent, two tasks)')
   })
 
   test('feature-pipeline: one builder per feature plans inline — no plan, preflight or verify agent', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /plan inline, match what is there/, 'the builder plans inline')
     assert.doesNotMatch(src, /label: `(plan|verify|smoke):/, 'no plan or per-feature verify stage')
     assert.doesNotMatch(src, /preflight:target/, 'no preflight agent: the builder checks the target itself')
@@ -323,7 +362,7 @@ suite('cost optimizations', () => {
   })
 
   test('deep-review: 3 merged lenses, batch refuter for medium/low, fail-closed', () => {
-    const src = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const src = readFileSync(wfPath('deep-review.js'), 'utf8')
     const lenses = [...src.matchAll(/\{ key: '([a-z-]+)', prompt:/g)].map(m => m[1])
     assert.deepEqual(lenses, ['bugs', 'boundaries', 'craft'], 'exactly 3 merged review lenses')
     assert.match(src, /label: 'verify:batch'/, 'medium/low findings refuted in one batch agent')
@@ -331,7 +370,7 @@ suite('cost optimizations', () => {
   })
 
   test('release-gate: 6 gates run by 3 agents, fail-closed on missing gates', () => {
-    const src = readFileSync(join(workflowDir, 'release-gate.js'), 'utf8')
+    const src = readFileSync(wfPath('release-gate.js'), 'utf8')
     assert.match(src, /label: 'gate:static\+docs'/, 'hygiene gates share one agent')
     assert.match(src, /label: 'gate:tests\+build\+runtime'/, 'execute gates share one runner')
     assert.match(src, /gate agent failed to report/, 'missing gate is a blocker')
@@ -339,12 +378,12 @@ suite('cost optimizations', () => {
   })
 
   test('subagents are scope-boxed — bounded reads, no wholesale spec/memory crawls', () => {
-    const dr = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const dr = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(dr, /CONTEXT BUDGET/, 'review lenses carry an explicit context budget')
-    const dp = readFileSync(join(workflowDir, 'design-panel.js'), 'utf8')
+    const dp = readFileSync(wfPath('decision-panel.js'), 'utf8')
     assert.match(dp, /SCOPE-BOXED/, 'designers get bounded exploration')
     assert.ok(!/Explore the target repository if you need ground truth/.test(dp), 'unbounded judge exploration removed')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /do NOT re-open the full spec/i, 'builders live off the brief')
     assert.match(read('AGENTS.md'), /Scope-box every subagent/, 'delegation rule present')
     assert.match(read('docs', 'ORCHESTRATION.md'), /Scope-box the context/, 'orchestration contract rule present')
@@ -354,13 +393,13 @@ suite('cost optimizations', () => {
     assert.match(read('AGENTS.md'), /Tests are load-bearing — and budgeted/, 'hard rule 1 carries the budget')
     assert.match(read('AGENTS.md'), /never a unit\s+test per function/, 'anti-padding clause in hard rules')
     assert.match(read('agents', 'forge-hammer.md'), /Tests first, tests budgeted/, 'hammer has the budget')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /not a unit test per function/, 'plan schema bounds the test plan')
   })
 
   test('workflow agents cd standalone — chained cd trips permission prompts', () => {
-    for (const wf of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
-      const src = readFileSync(join(workflowDir, `${wf}.js`), 'utf8')
+    for (const wf of ['deep-review', 'decision-panel', 'feature-pipeline', 'release-gate']) {
+      const src = readFileSync(wfPath(`${wf}.js`), 'utf8')
       assert.match(src, /standalone cd into it/, `${wf}: AT preamble mandates a standalone cd`)
       assert.ok(!/cd there at the start of/.test(src), `${wf}: per-command cd instruction removed`)
     }
@@ -377,7 +416,7 @@ suite('cost optimizations', () => {
   test('deterministic plumbing lives in scripts, not in agent prompts', () => {
     assert.ok(existsSync(p('scripts', 'forge-worktree.sh')), 'forge-worktree.sh extracted')
     assert.ok(existsSync(p('scripts', 'forge-pr.sh')), 'forge-pr.sh extracted')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /forge-worktree\.sh/, 'build/verify agents call the worktree script')
     assert.match(fp, /const SCRIPTS = forgeHomeArg/, 'the script path comes from forge_home; inline git is the fallback')
     // The workflow's WT branch must invoke the SAME subcommands the script defines — a typo
@@ -391,15 +430,15 @@ suite('cost optimizations', () => {
     assert.match(read('AGENTS.md'), /Deterministic work is a script/, 'the principle is a hard rule')
   })
 
-  test('a stalled run is resumable: /forge:build writes run-state, /forge:resume reconciles it', () => {
-    assert.ok(skills.includes('resume'), '/resume skill exists')
+  test('a stalled run is resumable: /forge:build writes run-state, /forge:status resume reconciles it', () => {
+    assert.match(read('skills', 'status', 'SKILL.md'), /^## \d\. Resume a stalled run/m, '/status carries the resume step')
     assert.match(read('skills', 'build', 'SKILL.md'), /\.agents\/forge\/run\.json/, '/forge writes .agents/forge/run.json at boundaries')
     assert.match(read('skills', 'next', 'SKILL.md'), /\.agents\/forge\/run\.json/, '/next writes it too')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /reconcile/i, '/resume reconciles run-state against git ground truth')
+    assert.match(read('skills', 'status', 'SKILL.md'), /Reconcile against reality/, 'resume reconciles run-state against git ground truth')
     assert.match(read('.gitignore'), /^\.agents\/forge\/$/m, 'run-state is local-only (gitignored)')
     assert.doesNotMatch(read('.gitignore'), /^\.agents\/$/m, 'the rest of .agents/ (project skills) stays versioned')
     assert.match(read('skills', 'kickoff', 'SKILL.md'), /Add\s+`\.agents\/forge\/` to the project `\.gitignore`/, 'products ignore only .agents/forge/')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /`\.forge\/run\.json`: read that instead/, 'resume still finds a run from an older forge')
+    assert.match(read('skills', 'status', 'SKILL.md'), /`\.forge\/run\.json`: read that instead/, 'resume still finds a run from an older forge')
   })
 })
 
@@ -409,7 +448,7 @@ suite('boundary-audit optimizations', () => {
   // preflight. Each workflow's first agents carry the check and a refusal path.
   test('no workflow runs a preflight agent; every one carries the shared target check', () => {
     for (const f of workflows) {
-      const src = readFileSync(join(workflowDir, f), 'utf8')
+      const src = readFileSync(wfPath(f), 'utf8')
       assert.doesNotMatch(src, /preflight:target/, `${f}: no preflight agent`)
       assert.match(src, /TARGET_CHECK/, `${f}: its agents check the target first`)
       assert.match(src, /Refusing to (run against|review|gate)/, `${f}: a refused target is a run-level error`)
@@ -420,18 +459,18 @@ suite('boundary-audit optimizations', () => {
 
   // P1: T1/T2 builds pin the build tier instead of riding a top-tier session.
   test('feature-pipeline pins Opus for T1/T2 builds; RISK-TIERS points at the code', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /t === 'T3' \? \{ model: 'sonnet', effort: 'medium' \} : \{ model: 'opus', effort: t === 'T1' \? 'high' : 'medium' \}/,
       'T3 → sonnet, T1/T2 → opus (pinned, not inherit); effort on the build model\'s own scale')
     const tiers = read('docs', 'RISK-TIERS.md')
-    assert.match(tiers, /workflows\/feature-pipeline\.js/, 'RISK-TIERS names the code that owns per-tier stages')
+    assert.match(tiers, /`internal-workflows\/feature-pipeline\.js`/,'RISK-TIERS names the code that owns per-tier stages')
     // The code owns models and efforts; a doc that restates them drifts (it did: "six-dimension").
     assert.doesNotMatch(tiers, /\b(Opus|Sonnet|Haiku|effort)\b/, 'RISK-TIERS does not restate pins')
   })
 
   // P7: PR title/body schema guides toward reviewable, value-named PRs.
   test('feature-pipeline PR schema names the user-visible value and a How-to-review section', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /USER-VISIBLE VALUE/, 'pr_title guidance names the value, not the task id')
     assert.match(src, /How to review/, 'pr_body carries a How-to-review section')
   })
@@ -446,7 +485,7 @@ suite('boundary-audit optimizations', () => {
   // Bug #1: a known-red baseline reaches every verifier as a first-class field, not via
   // the distillable `context` — else a pre-existing failure is scored as a regression.
   test('feature-pipeline threads a known-red baseline to builders/verifiers', () => {
-    const src = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const src = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(src, /knownRedNote/, 'known-red preamble is defined and appended to prompts')
     assert.match(src, /BASELINE \(KNOWN-RED\)/, 'baseline note is surfaced to the agents')
     assert.match(src, /known_failures/, 'known_failures is a first-class arg, not buried in context')
@@ -456,7 +495,7 @@ suite('boundary-audit optimizations', () => {
   // Bug #2: crit/high findings are the highest-stakes filter — they stand unless disproven,
   // and a refuted ship-blocker is surfaced with reasoning, never reduced to a bare count.
   test('deep-review: crit/high stand unless disproven; refuted blockers surfaced with reasoning', () => {
-    const src = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const src = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(src, /refuted=true ONLY when/, 'crit/high refuter does not default to refuted')
     assert.match(src, /it STANDS/, 'unprovable crit/high scenario stands')
     assert.match(src, /rejectedBlockers/, 'refuted crit/high returned with reasoning')
@@ -511,15 +550,48 @@ suite('plugin packaging', () => {
     }
   })
 
-  test('each workflow has a launcher skill firing it by $FORGE_HOME scriptPath', () => {
-    // Plugins do not auto-register workflows/*.js as commands — the launcher
-    // skills are what keep /forge:deep-review etc. invocable.
-    for (const wf of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
-      assert.ok(skills.includes(wf), `${wf} launcher skill exists`)
-      const src = read('skills', wf, 'SKILL.md')
-      assert.match(src, new RegExp(`\\$FORGE_HOME/\\workflows/${wf}\\.js`),
-        `${wf} launcher builds scriptPath from $FORGE_HOME`)
+  test('each workflow is fired by a skill by $FORGE_HOME scriptPath', () => {
+    // Codex and OpenCode never see workflow files as commands, so a skill keeps each one
+    // reachable: its own launcher, or the lane that drives it — by the folder it really sits in.
+    for (const [wf, skill] of [['deep-review', 'deep-review'], ['decision-panel', 'decision-panel'], ['feature-pipeline', 'build'], ['release-gate', 'ship']]) {
+      assert.ok(skills.includes(skill), `${skill} skill exists`)
+      const src = read('skills', skill, 'SKILL.md')
+      const dir = basename(join(wfPath(wf), '..'))
+      assert.ok(src.includes(`$FORGE_HOME/${dir}/${wf}.js`), `${skill} builds the ${wf} scriptPath from $FORGE_HOME/${dir}`)
+      assert.match(src, new RegExp('`' + wf + '` workflow'), `${skill} names the ${wf} workflow`)
     }
+  })
+
+  // Claude Code lists every plugin workflows/*.js as /forge:<name> (seen on 2.1.337), so the
+  // menu shows exactly the skills only while workflows/ holds launcher-backed scripts alone.
+  test('workflows/ holds only workflows with a launcher skill; lane-driven ones stay out of the menu', () => {
+    for (const f of readdirSync(p('workflows')).filter(f => f.endsWith('.js')))
+      assert.ok(skills.includes(basename(f, '.js')), `workflows/${f} has a skill of the same name`)
+    assert.deepEqual(readdirSync(p('internal-workflows')).sort(), ['feature-pipeline.js', 'release-gate.js'])
+    for (const f of readdirSync(p('internal-workflows')))
+      assert.ok(!skills.includes(basename(f, '.js')), `internal-workflows/${f} is not a command`)
+    assert.equal(new Set(workflows).size, workflows.length, 'no workflow name in both folders')
+    for (const d of WORKFLOW_DIRS) // a CRLF checkout breaks the verbatim args-guard check
+      assert.match(read('.gitattributes'), new RegExp(`^${d}/\\*\\.js text eol=lf$`, 'm'), `${d}/*.js pinned to LF`)
+  })
+
+  // 0.15: 17 skills -> 13. The removed commands live on as steps of other skills; no surface
+  // may still send a user to them.
+  test('removed commands are gone and nothing points at them', () => {
+    for (const s of ['release-gate', 'feature-pipeline', 'debug-hard', 'resume', 'design-panel'])
+      assert.ok(!skills.includes(s), `skill ${s} is gone`)
+    assert.ok(!workflows.includes('design-panel.js'), 'design-panel.js is renamed to decision-panel.js')
+    const files = [p('AGENTS.md'), p('README.md'), ...['docs', 'skills', 'agents', 'templates']
+      .flatMap(d => readdirSync(p(d), { recursive: true, withFileTypes: true })
+        .filter(f => f.isFile() && /\.(md|svg)$/.test(f.name)).map(f => join(f.parentPath, f.name)))]
+    for (const f of files) {
+      assert.doesNotMatch(readFileSync(f, 'utf8'), /\/forge:(release-gate|feature-pipeline|debug-hard|resume|design-panel)\b|design-panel/, f)
+    }
+  })
+
+  test('decision-panel says it decides and builds nothing', () => {
+    assert.match(frontmatter(read('skills', 'decision-panel', 'SKILL.md')).description, /^Decides .*writes the design document; it builds nothing\./)
+    assert.match(readFileSync(wfPath('decision-panel.js'), 'utf8'), /name: 'decision-panel'[\s\S]*builds nothing/, 'the workflow meta says so too')
   })
 
   test('the backlog builder invokes as /forge:build (avoids the /forge:forge collision)', () => {
@@ -576,7 +648,7 @@ suite('plugin packaging', () => {
 // --- review improvements (2026-07-21) — each fix locks its shape here ----------
 suite('review improvements', () => {
   const build = () => read('skills', 'build', 'SKILL.md')
-  const fp = () => readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+  const fp = () => readFileSync(wfPath('feature-pipeline.js'), 'utf8')
 
   // #1 Flaky tests must not halt an unattended run — a NEW failure is re-run once and
   // only a reproducing failure stops the build; the isolation verifiers retry too.
@@ -591,7 +663,7 @@ suite('review improvements', () => {
   // that touched a security surface gets a security pass (raises depth, never lowers it).
   test('the builder names sensitive surfaces; they go to the finish review, not to a per-feature pass', () => {
     assert.match(fp(), /required: \[[^\]]*'sensitive_surfaces'/, 'every build report must name the surfaces')
-    assert.match(fp(), /read your own diff \(git diff --merge-base HEAD/, 'the builder reads its own diff')
+    assert.match(fp(), /read your own diff \(git diff <BASE> <your branch>/, 'the builder reads its own diff against the commit it was cut from')
     assert.match(fp(), /Name it even when you handled it well/, 'naming is framed as cheap, so it is not under-reported')
     assert.match(fp(), /if \(f\.tier !== 'T1'\) return row\('pass', \[\]\)/, 'only T1 spends a per-feature security pass')
     assert.match(fp(), /review_priority: escalated\.map/, 'named surfaces are handed to the finish review')
@@ -647,11 +719,11 @@ suite('lane consistency + speed', () => {
   // The gate depth a feature gets depends on tier + diff, never on which lane built it:
   // the verifier checks the built diff for sensitive surfaces in the pipeline AND in the direct loop.
   test('the diff can raise the tier in BOTH lanes', () => {
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /sensitive_surfaces: after committing, read your own diff/, 'pipeline builder reads its diff for surfaces')
     for (const s of ['build', 'feature']) {
       const src = read('skills', s, 'SKILL.md')
-      assert.match(src, /git diff --merge-base HEAD/, `${s} lane re-checks the built diff`)
+      assert.match(src, s === 'build' ? /git diff <BASE> <branch>/ : /git diff main\.\.\.feature/, `${s} lane re-checks the built diff`)
       assert.match(src, /[Rr]aises depth only, never lowers it/, `${s} lane escalation is one-directional`)
     }
     assert.match(read('docs', 'RISK-TIERS.md'), /both lanes/i, 'RISK-TIERS states the re-check is lane-independent')
@@ -668,7 +740,7 @@ suite('lane consistency + speed', () => {
   // deep-review keeps its seam-only mode for callers whose features were each reviewed. The
   // /forge:build finish is the first independent read of T2/T3 work, so it runs the full review.
   test('deep-review integration mode stays opt-in; the /forge:build finish runs the full review', () => {
-    const dr = readFileSync(join(workflowDir, 'deep-review.js'), 'utf8')
+    const dr = readFileSync(wfPath('deep-review.js'), 'utf8')
     assert.match(dr, /a\.mode === 'integration'/, 'integration mode is explicit opt-in, full review stays the default')
     assert.match(dr, /INTEGRATION_LENS/, 'a single integration lens replaces the 3-lens grind')
     assert.match(build(), /first independent read of every T2\/T3 feature/, 'the finish is where T2/T3 get reviewed')
@@ -683,7 +755,7 @@ suite('lane consistency + speed', () => {
     assert.match(build(), /A small run adds `depth: "quick"`/, 'small runs take the quick end review')
     assert.match(build(), /a Sonnet session is enough/, 'model follows run size')
     assert.match(build(), /test budget in the\s+project `AGENTS\.md`/, 'the merge gate checks the test budget')
-    const fp = readFileSync(join(workflowDir, 'feature-pipeline.js'), 'utf8')
+    const fp = readFileSync(wfPath('feature-pipeline.js'), 'utf8')
     assert.match(fp, /budget: at most 4 new test cases/, 'builders get a per-tier test budget')
     assert.match(fp, /Avoid fixed ports where the tool allows it/)
     assert.match(read('agents', 'forge-hammer.md'), /\*\*Avoid fixed ports where the tool allows it\.\*\*/)
@@ -700,9 +772,9 @@ suite('lane consistency + speed', () => {
     const life = read('docs', 'LIFECYCLE.md')
     assert.match(life, /## Who does the work/, 'the principle is stated once')
     assert.match(life, /needs 2–4 subagents from kickoff to ship/, 'the small-product budget is named')
-    assert.match(read('skills', 'feature-pipeline', 'SKILL.md'), /with `review_priority` as its `priority`/, 'direct pipeline use hands named surfaces to the review')
+    assert.match(build(), /Its `review_priority` \(feature → named surfaces\) becomes each feature's `surfaces`/, 'pipeline-named surfaces reach the finish review')
     assert.match(build(), /evidence, surfaces}]}]/, 'named surfaces are saved in run state')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /every feature's `surfaces` from run.json as its priority/, 'a resumed finish keeps them')
+    assert.match(read('skills', 'status', 'SKILL.md'), /every feature's `surfaces` from run.json as its priority/, 'a resumed finish keeps them')
     assert.match(read('skills', 'kickoff', 'SKILL.md'), /Draft the spec CONTENT yourself/, 'kickoff writes the spec in-session')
     assert.match(read('skills', 'next', 'SKILL.md'), /You turn the clarified ideas into features/, 'next decomposes in-session')
     assert.match(build(), /\*\*Yourself, fail-soft\*\*/, 'README in-session')
@@ -793,7 +865,7 @@ suite('retro swarm loop', () => {
 // Live evaluation of plugin 0.2.3 (report: "ForgeShift Workflow Evals"). Each test pins
 // one repair so a later edit cannot quietly undo it.
 suite('2026-09-11 eval fixes', () => {
-  const wf = f => readFileSync(join(workflowDir, f + '.js'), 'utf8')
+  const wf = f => readFileSync(wfPath(f + '.js'), 'utf8')
 
   // deep-review listed one defect three times (three lenses, three anchors) and paid a
   // refuter per copy: a cheap root-cause cluster pass now precedes verification.
@@ -837,16 +909,16 @@ suite('2026-09-11 eval fixes', () => {
   test('feature-pipeline: scripts dir from forge_home arg', () => {
     const src = wf('feature-pipeline')
     assert.match(src, /const SCRIPTS = forgeHomeArg \? `\$\{forgeHomeArg\}\/scripts` : null/, 'scripts dir derived from forge_home')
-    for (const s of ['feature-pipeline', 'build']) {
-      assert.match(read('skills', s, 'SKILL.md'), /forge_home: "\$FORGE_HOME"/, `${s} launcher passes forge_home`)
-    }
+    assert.match(read('skills', 'build', 'SKILL.md'), /forge_home: "\$FORGE_HOME"/, 'build passes forge_home')
   })
 
   // Evidence discipline on the cheap tiers: no tracker ticks on the branch, unproven
   // criteria stay open, and feature agents run the diff's tests, not the full suite.
   test('feature-pipeline: builders do not tick trackers; verifiers keep unproven criteria open', () => {
     const src = wf('feature-pipeline')
-    assert.match(src, /Do NOT tick PROGRESS\.md/, 'builder never ticks the tracker on its branch')
+    assert.match(src, /Every commit subject starts feat\(\$\{f\.id\}\):/, 'builder commits carry feat(<id>), there is no tracker to tick')
+    assert.match(src, /id: typeof f\.id === 'string'/, 'the pipeline input carries the spec ID')
+    assert.doesNotMatch(src, /when the feature has one/, 'the ID is required, not optional')
     assert.match(src, /not the full suite \(it belongs to the merge gate/, 'builder gate is typecheck + lint + diff tests (hard rule 3)')
     assert.match(src, /stays OPEN in the body's checklist with the reason/, 'the builder keeps unproven criteria open in its PR body')
     assert.ok(!/run the project's full relevant test suite/.test(src), 'old full-suite instruction removed')
@@ -860,8 +932,8 @@ suite('2026-09-11 eval fixes', () => {
     assert.match(src, /has no test script/, 'a missing test script is named in the blocker')
   })
 
-  test('design-panel: owner decision block first, one-way doors listed for approval', () => {
-    const src = wf('design-panel')
+  test('decision-panel: owner decision block first, one-way doors listed for approval', () => {
+    const src = wf('decision-panel')
     assert.match(src, /const DOC_STRUCTURE =/, 'one shared document structure')
     assert.equal((src.match(/DOC_STRUCTURE/g) || []).length, 3, 'both the lean and the wide synthesis use it')
     assert.match(src, /Decision \(FIRST/, 'decision block leads the document')
@@ -870,7 +942,7 @@ suite('2026-09-11 eval fixes', () => {
   })
 
   test('every workflow returns spend from the budget API', () => {
-    for (const f of ['deep-review', 'design-panel', 'feature-pipeline', 'release-gate']) {
+    for (const f of ['deep-review', 'decision-panel', 'feature-pipeline', 'release-gate']) {
       assert.match(wf(f), /budget\.spent\(\)/, `${f} reads spend`)
     }
   })
@@ -888,32 +960,159 @@ suite('2026-09-11 eval fixes', () => {
   })
 })
 
-// PROGRESS.md is the tracker only until the first release; then open features move to
-// GitHub issues so two trackers never drift (decided 2026-11-13).
-suite('two-phase state: PROGRESS.md retires to issues', () => {
-  test('retire-progress parses only unchecked F#-rows, keeping tier and criteria', async () => {
-    const { parseOpenFeatures } = await import('../scripts/retire-progress.mjs')
-    const src = [
-      '- [x] F1 — Login — **T2** (auth) — user signs in',
-      '- [ ] F2 — Export — **T1** (read-only) — CSV downloads',
-      '  - [ ] F3 — Admin list — **T3** — admin sees users',
-      '- [ ] not a feature row',
+// No status file: SPEC.md lists the features, `feat(F#)` commits say what landed, the open
+// PR body carries the handoff (decided 2026-12-10). A file beside git drifts.
+suite('derived state: no PROGRESS.md', () => {
+  test('forge-features reads SPEC rows and derives landed features from feat(F#) lines', async () => {
+    const { parseSpecFeatures, landedIds, issueFor } = await import('../scripts/forge-features.mjs')
+    const spec = [
+      '| # | Feature | Risk | Done means |',
+      '|---|---|---|---|',
+      '| F1 | Login | T2 (auth) | user signs in |',
+      '| F2 | Export | T1 (read-only) | CSV downloads |',
+      '| F3 | Admin list | T3 | admin sees users |',
     ].join('\r\n')
-    const out = parseOpenFeatures(src)
-    assert.deepEqual(out.map(f => f.id), ['F2', 'F3'])
-    assert.equal(out[0].title, 'Export')
-    assert.match(out[0].body, /\*\*Done when:\*\* CSV downloads/)
-    assert.match(out[0].body, /Risk tier: T1 — read-only/)
-    assert.match(out[1].body, /Risk tier: T3\n/)
+    const features = parseSpecFeatures(spec)
+    assert.deepEqual(features.map(f => [f.id, f.tier]), [['F1', 'T2'], ['F2', 'T1'], ['F3', 'T3']])
+    const landed = landedIds([
+      { sha: 'c3', text: 'Merge pull request #7\n\n* feat(F3): admin list\n* fix(F2): typo' },
+      { sha: 'b2', text: 'feat(F1)!: sign in' },
+      { sha: 'a1', text: 'docs: mention F2 export' },
+    ])
+    assert.deepEqual([...landed], [['F3', 'c3'], ['F1', 'b2']], 'only feat(F#) lines count, newest first')
+    const issue = issueFor(features[1])
+    assert.equal(issue.title, 'F2: Export')
+    assert.match(issue.body, /\*\*Done when:\*\* CSV downloads/)
+    assert.match(issue.body, /Risk tier: T1 — read-only/)
   })
 
-  test('ship retires PROGRESS.md on the first release; status never recreates it', () => {
-    assert.match(read('skills', 'ship', 'SKILL.md'), /retire-progress\.mjs" --dry-run/, 'ship dry-runs before creating issues')
-    assert.match(read('skills', 'status', 'SKILL.md'), /Never recreate `PROGRESS\.md`/)
-    assert.match(read('AGENTS.md'), /\*\*State has two phases\.\*\*/)
-    for (const s of ['build', 'next', 'adopt']) {
-      assert.match(read('skills', s, 'SKILL.md'), /issue phase/i, `${s} handles the issue phase`)
+  test('forge-features warns on ID ranges and ellipses, dedupes issues by ID and by name', async () => {
+    const { landedIds, pendingIssues, parseSpecFeatures } = await import('../scripts/forge-features.mjs')
+    const warnings = []
+    const landed = landedIds([{ sha: 'a1', text: 'feat(F1,…,F4): as built\nfeat(F5-F7): more\nfeat(auth): plain scope' }], w => warnings.push(w))
+    assert.deepEqual([...landed.keys()], ['F1', 'F4'], 'only literal IDs count')
+    assert.equal(warnings.length, 2, 'the ellipsis and the range are named')
+    const features = parseSpecFeatures('### V1\n| F1 | Login | T2 | a |\n| F2 | Export | T1 | b |\n| F3 | Admin list | T3 | c |\n### Later\n| F9 | Sync | T2 | d |')
+    assert.deepEqual(features.map(f => f.section), ['V1', 'V1', 'V1', 'Later'], 'each feature knows its spec section')
+    const todo = pendingIssues(features, new Map([['F1', 'a1']]), ['Export', 'F9: Sync'])
+    assert.deepEqual(todo.map(t => t.id), ['F3'], 'landed, name-only legacy titles and F# titles are skipped')
+    const squash = landedIds([
+      { sha: 's3', text: 'feat(F7): export again' },
+      { sha: 's2', text: 'feat(F1,F7): delivery\n\n* feat(F7): export\n* revert(F7): broke login\n\nForge-Feature: F5, F6\nForge-Revert: F6' },
+    ])
+    assert.deepEqual([...squash].sort(), [['F1', 's2'], ['F5', 's2'], ['F7', 's3']], 'the latest feat/revert line per ID wins; trailers count the same')
+    assert.equal(landedIds([{ sha: 's2', text: 'feat(F7): x\n* revert(F7): y' }]).has('F7'), false, 'a revert line later in a squash body cancels it')
+    const restored = landedIds([{ sha: 's4', text: 'feat(F2,F3): delivery\n\n* feat(F2): x\n* feat(F3): y\n* revert(F2): broke\n* Revert "revert(F2): broke"\n\nThis reverts commit 1234567.\n* revert(F3): broke\n* Reapply "revert(F3): broke"' }])
+    assert.equal(restored.has('F2'), true, 'a git revert of revert(F#) in a squash body restores the feature')
+    assert.equal(restored.has('F3'), false, 'Reapply "revert(F#)" keeps it reverted')
+    assert.equal(landedIds([{ sha: 's5', text: 'feat(F4): x\nRevert "feat(F4): x"' }]).has('F4'), true, 'Revert "feat(F#)" never cancels: revertTracker drops the reverted commit')
+    assert.equal(landedIds([{ sha: 's6', text: 'feat(F3): list\n\n* feat(F3): list view\n* feat(F3): add caching\n* Revert "feat(F3): add caching"' }]).has('F3'), true, 'a partial revert in a squash body keeps the feature landed')
+    const other = landedIds([{ sha: 's8', text: 'feat(F5): sync\n\n* Revert "feat(F2): tweak"' }, { sha: 's7', text: 'feat(F2): export' }])
+    assert.equal(other.get('F2'), 's7', 'a revert of one F2 commit inside the F5 squash leaves F2 landed')
+    assert.equal(landedIds([{ sha: 's9', text: 'feat(F6): x\nrevert(F6): y\nRevert "Revert "feat(F6): x""' }]).has('F6'), true, 'Revert "Revert "feat"" restores')
+    const { trailerLines } = await import('../scripts/forge-features.mjs')
+    const ids = Array.from({ length: 40 }, (_, i) => `F${i + 1}`)
+    const lines = trailerLines(ids).split('\n')
+    assert.ok(lines.length > 1 && lines.every(l => l.length <= 100 && l.startsWith('Forge-Feature: ')), 'long trailers split into lines of at most 100 chars')
+    assert.deepEqual([...landedIds([{ sha: 'm1', text: 'feat(forge): landed before derived state\n\n' + lines.join('\n') }]).keys()].sort(), [...ids].sort(), 'every trailer line is read')
+  })
+
+  // Real throwaway repos: reverts, the default branch and the legacy migration are checked on git.
+  const product = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-features-'))
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    g('init', '-q', '-b', 'main')
+    g('config', 'user.name', 't'); g('config', 'user.email', 't@t'); g('config', 'commit.gpgsign', 'false')
+    mkdirSync(join(dir, 'docs'))
+    writeFileSync(join(dir, 'docs', 'SPEC.md'), '### V1 — must ship\n| # | Feature | Risk | Done means |\n|---|---|---|---|\n' +
+      '| F1 | Login | T2 (auth) | signs in |\n| F2 | Export | T1 (data) | CSV |\n| F3 | Admin | T3 | list |\n' +
+      '### V2 — later\n| F4 | Sync | T2 | syncs |\n')
+    g('add', '.'); g('commit', '-q', '-m', 'chore: scaffold')
+    const commit = (m, file = null) => {
+      if (file) { writeFileSync(join(dir, file), m + '\n'); g('add', '.'); g('commit', '-q', '-m', m) } else g('commit', '-q', '--allow-empty', '-m', m)
+      return g('rev-parse', 'HEAD')
     }
+    const cli = (...a) => execFileSync(process.execPath, [p('scripts', 'forge-features.mjs'), ...a], { cwd: dir, encoding: 'utf8', stdio: 'pipe' })
+    return { dir, g, commit, cli, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+  const state = (out, id) => (out.split('\n').find(l => l.startsWith(id + '\t')) || '').split('\t')[2] || ''
+
+  test('forge-features honors revert chains and reads the default branch, not the current one', () => {
+    const r = product()
+    try {
+      r.commit('feat(F1): login', 'login.txt') // squash delivery
+      r.g('checkout', '-q', '-b', 'forge/export'); r.commit('feat(F2): export', 'export.txt')
+      r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--no-ff', '--no-edit', 'forge/export') // merge delivery
+      r.g('revert', '--no-edit', '-m', '1', 'HEAD')
+      const f3 = r.commit('feat(F3): admin', 'admin.txt')
+      r.g('revert', '--no-edit', f3); r.g('revert', '--no-edit', 'HEAD') // revert of the revert
+      r.commit('feat(F1): add caching', 'cache.txt'); r.g('revert', '--no-edit', 'HEAD') // partial revert
+      r.g('checkout', '-q', '-b', 'feature/sync'); r.commit('feat(F4): sync', 'sync.txt')
+      const out = r.cli()
+      assert.match(state(out, 'F1'), /^landed [0-9a-f]+$/, 'squash delivery lands; reverting one of its commits keeps it landed')
+      assert.equal(state(out, 'F2'), 'open', 'a reverted merge takes its commits out')
+      assert.match(state(out, 'F3'), /^landed/, 'a revert of the revert brings it back')
+      assert.equal(state(out, 'F4'), 'open', 'the current feature branch is not the default branch')
+      assert.match(out, /^F4\tT2\topen\tV2 — later\tSync$/m, 'the spec section is reported')
+    } finally { r.done() }
+  })
+
+  test('forge-features migrates a legacy product once: [x] rows become one baseline commit', () => {
+    const r = product()
+    try {
+      writeFileSync(join(r.dir, 'PROGRESS.md'), '- [x] F1 — Login — **T2** — signs in\n- [X] F3 — Admin — **T3** — list\n- [ ] F2 — Export — **T1** — CSV\n')
+      const oldAgents = 'App. State: `PROGRESS.md` (feature list + session log) until the first release,\nthen GitHub issues labelled `forge` + PRs. Decisions: `docs/adr/`.\n'
+      writeFileSync(join(r.dir, 'AGENTS.md'), oldAgents)
+      r.g('add', '.'); r.commit('docs: progress')
+      r.g('rm', '-q', 'PROGRESS.md'); r.commit('chore: move open features to issues') // a retired product
+      const count = () => r.g('rev-list', '--count', 'HEAD')
+      const before = count()
+      assert.match(r.cli(), /^LEGACY: /m, 'a legacy product is flagged before anything else')
+      assert.match(r.cli('--migrate', '--dry-run'), /Forge-Feature: F1,F3/, 'the dry run shows the IDs')
+      assert.equal(count(), before, 'the dry run commits nothing')
+      const hook = join(r.dir, '.git', 'hooks', 'commit-msg')
+      writeFileSync(hook, '#!/bin/sh\nexit 1\n'); chmodSync(hook, 0o755)
+      assert.throws(() => r.cli('--migrate'), 'a rejected commit fails the migration')
+      assert.equal(readFileSync(join(r.dir, 'AGENTS.md'), 'utf8'), oldAgents, 'AGENTS.md is restored')
+      assert.equal(r.g('status', '--porcelain'), '', 'nothing left staged or half-done')
+      rmSync(hook)
+      r.g('checkout', '-q', '-b', 'chore/migrate')
+      r.cli('--migrate')
+      assert.equal(r.g('log', '-1', '--format=%s'), 'feat(forge): landed before derived state')
+      assert.match(r.g('log', '-1', '--format=%b'), /^Forge-Feature: F1,F3$/m, 'the IDs ride in a trailer')
+      assert.match(readFileSync(join(r.dir, 'AGENTS.md'), 'utf8'), /State is derived/, 'the product AGENTS.md State line is updated')
+      assert.match(r.cli(), /^LEGACY: .*push or merge/m, 'a baseline not yet on the default branch is named')
+      const migrated = count()
+      r.cli('--migrate')
+      assert.equal(count(), migrated, 'a second --migrate on the same branch does not loop')
+      r.g('checkout', '-q', 'main'); r.g('merge', '-q', '--ff-only', 'chore/migrate')
+      const out = r.cli()
+      assert.doesNotMatch(out, /^LEGACY/m)
+      assert.match(state(out, 'F1'), /^landed/); assert.match(state(out, 'F3'), /^landed/)
+      assert.equal(state(out, 'F2'), 'open')
+    } finally { r.done() }
+  })
+
+  test('no skill, doc or template writes PROGRESS.md; status writes no file', () => {
+    assert.ok(!existsSync(p('templates', 'PROGRESS.md')), 'template removed')
+    for (const s of skills.filter(s => s !== 'status')) {
+      assert.doesNotMatch(read('skills', s, 'SKILL.md'), /PROGRESS\.md/, `skill ${s} has no PROGRESS.md reference`)
+    }
+    const status = read('skills', 'status', 'SKILL.md')
+    assert.match(status, /forge-features\.mjs/, 'status derives state by script')
+    assert.match(status, /never write(s)? it/i, 'a legacy PROGRESS.md is read, never written')
+    assert.match(status, /PR body/, 'the handoff goes in the open PR body')
+    assert.match(read('AGENTS.md'), /`feat\(F3\): \.\.\.`/, 'the commit convention is the done record')
+    assert.match(read('skills', 'ship', 'SKILL.md'), /forge-features\.mjs" --issues --dry-run/, 'team mode dry-runs before creating issues')
+    assert.match(status, /`LEGACY:` comes before anything else/, 'status migrates a legacy product first')
+    const b = read('skills', 'build', 'SKILL.md')
+    assert.match(b, /earliest spec version section/, 'later spec sections are not open backlog')
+    assert.match(b, /Title: `feat\(F1,F3\): /, 'the delivery PR title carries every ID')
+    assert.match(b, /`revert\(F2\): <reason>`/, 'a build-reverted feature leaves a cancel line a squash keeps')
+    assert.match(status, /--migrate --dry-run/, 'status shows the migration before committing it')
+    const tpl = read('templates', 'PROJECT-AGENTS.md')
+    assert.match(tpl, /Forge-Feature: F3/, 'the trailer is the fallback ID carrier')
+    assert.doesNotMatch(tpl, /\$FORGE_HOME/, 'session start works without FORGE_HOME')
   })
 })
 
@@ -961,7 +1160,7 @@ suite('outcome-oriented workflow', () => {
     assert.doesNotMatch(f, /block on\s+approval/i, 'a T1 plan is recorded, not approved')
     assert.doesNotMatch(f, /get a nod/i, 'ad-hoc criteria are stated, not confirmed')
     assert.doesNotMatch(f, /judge medium\/low with the user/i, 'medium/low triage is the agent\'s')
-    assert.doesNotMatch(read('skills', 'resume', 'SKILL.md'), /needs the user's\s+go-ahead/i, 'resuming does not re-ask')
+    assert.match(read('skills', 'status', 'SKILL.md'), /that is the go-ahead, so do not re-ask/, 'a user-typed resume does not re-ask')
   })
 
   test('/forge:fix ends in a branch and a delivered PR, like every other lane', () => {
@@ -988,7 +1187,7 @@ suite('outcome-oriented workflow', () => {
   })
 
   test('the pipeline hands branches to delivery; README no longer promises a PR per feature', () => {
-    assert.doesNotMatch(read('skills', 'feature-pipeline', 'SKILL.md'), /open a PR per passed feature/)
+    assert.doesNotMatch(build(), /open a PR per passed feature/)
     assert.doesNotMatch(read('README.md'), /a PR each, auto-merged/)
     assert.doesNotMatch(read('README.md'), /parallel waves, a PR each/)
   })
@@ -999,16 +1198,38 @@ suite('outcome-oriented workflow', () => {
     const m = gate.indexOf('git merge --no-ff'), s = gate.indexOf('Run the full suite')
     assert.ok(m >= 0 && s >= 0 && m < s, 'merge precedes the suite run')
     assert.match(b, /integration_branch, known_red/, 'run.json records the integration branch')
-    assert.match(read('skills', 'resume', 'SKILL.md'), /a reverted one is \*\*failed\*\*/, 'a reverted merge never reads as integrated')
+    assert.match(read('skills', 'status', 'SKILL.md'), /a reverted one is \*\*failed\*\*/, 'a reverted merge never reads as integrated')
     assert.match(b, /integration_mode: branch/)
     assert.match(b, /Only with no\s+remote is there no protected branch/)
   })
 
-  test('resume maps legacy modes to delivery, reads the integration branch, and is user-typed only', () => {
-    const r = read('skills', 'resume', 'SKILL.md')
+  test('resume maps legacy modes to delivery, reads the integration branch, and continues only when the user typed it', () => {
+    const r = read('skills', 'status', 'SKILL.md')
     assert.match(r, /`auto-integrate` or\s+`review-PRs`: rewrite them in run\.json to `branch`/)
     assert.match(r, /integration_branch/)
-    assert.match(r, /^disable-model-invocation: true$/m)
+    // status is model-invocable, so the go-ahead to continue comes from the user's message.
+    assert.match(r, /\*\*Only the user starts a resume\.\*\* Steps 1–4 below run only when the user's own message\s+asked for it/)
+    assert.match(r, /marked unverified,\s+and name `\/forge:status resume` as \*\*Next →\*\*/)
+    assert.match(r, /never merge them/, 'legacy per-feature PRs stay for the user to merge')
+    assert.match(r, /No checkout, no run\.json rewrite, no worktree\s+removal\./, 'a model-started status stays read-only')
+    assert.match(r, /they replace §1–3/, 'resume says which steps it replaces')
+    assert.match(r, /ambiguous → ask/, 'resume finds the target product first')
+    assert.match(r, /`git worktree prune`/, 'stale worktree records are pruned')
+    assert.match(r, /never `--force`/, 'a worktree with uncommitted work is never force-removed')
+  })
+
+  test('fix escalates a twice-beaten bug to forge-temper with a structured handoff, reachable directly', () => {
+    const fx = read('skills', 'fix', 'SKILL.md')
+    assert.match(fx, /^## Escalate/m)
+    assert.match(fx, /`\$ARGUMENTS`\s+starts with `escalate` → go to \*\*Escalate\*\*/, 'a bug that already beat two attempts goes straight there')
+    for (const s of ['Symptom', 'Reproduction', 'Timeline', 'Failed attempts', 'Environment']) assert.match(fx, new RegExp(`\\*\\*${s}\\*\\*`), `dossier: ${s}`)
+    assert.match(fx, /hand it to `forge-temper`/)
+    const esc = fx.slice(fx.indexOf('## Escalate'))
+    assert.ok(esc.indexOf('start `fix/<slug>`') < esc.indexOf('hand it to `forge-temper`'), 'the branch exists before the handoff')
+    assert.match(esc, /Commit its fix as in §3/)
+    assert.match(esc, /hand\s+the branch back to it \(no PR of your own/, 'a calling lane delivers, not fix')
+    assert.ok(agentNames.has('forge-temper'), 'the debugger agent stays')
+    assert.ok(fx.split('\n').length <= 90, 'fix stays short')
   })
 
   test('no stale approval wording for removed gates anywhere in docs or skills', () => {
@@ -1170,11 +1391,223 @@ suite('forge-git.mjs: merge state and .forge ignore', () => {
     } finally { r.done() }
   })
 
+  test('since-base: ref -> merge-base, date -> first-parent before midnight, junk and empty ranges fail', async () => {
+    const { sinceBase } = await import('../scripts/forge-git.mjs')
+    assert.equal(process.env.NoDefaultCurrentDirectoryInExePath, '1', 'Windows never runs a git.exe from the analysed repo')
+    const dir = mkdtempSync(join(tmpdir(), 'forge-since-'))
+    const g = (date, ...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe',
+      env: { ...process.env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date } }).trim()
+    const commit = (date, file) => { writeFileSync(join(dir, file), file); g(date, 'add', '.'); g(date, 'commit', '-q', '-m', file); return g(date, 'rev-parse', 'HEAD') }
+    try {
+      g('', 'init', '-q', '-b', 'main')
+      g('', 'config', 'user.name', 't'); g('', 'config', 'user.email', 't@t'); g('', 'config', 'commit.gpgsign', 'false')
+      const c1 = commit('2026-01-01T10:00:00', 'c1')
+      g('', 'checkout', '-q', '-b', 'side'); commit('2026-01-02T10:00:00', 's1')
+      g('', 'checkout', '-q', '-b', 'feat', c1); const f1 = commit('2026-01-02T11:00:00', 'f1')
+      g('', 'checkout', '-q', 'main'); const c2 = commit('2026-01-03T10:00:00', 'c2')
+      g('2026-01-04T10:00:00', 'merge', '-q', '--no-ff', '--no-edit', 'side')
+      assert.deepEqual(sinceBase(dir, 'feat'), { base: c1, commits: 3, dirty: false }, 'a branch that moved on: its merge-base, not its tip')
+      assert.notEqual(sinceBase(dir, 'feat').base, f1)
+      assert.equal(sinceBase(dir, '2026-01-03').base, c1, 'the side commit of 01-02 is not on the first-parent line')
+      assert.equal(sinceBase(dir, '2026-01-04').base, c2, 'cut at 00:00: the merge of 01-04 10:00 is after')
+      for (const bad of ['banana', '-x', '2026-13-45', '2025-12-31', '', 'HEAD'])
+        assert.throws(() => sinceBase(dir, bad), /forge-git: /, `${JSON.stringify(bad)} fails`)
+      writeFileSync(join(dir, 'c1'), 'edited')
+      assert.deepEqual(sinceBase(dir, 'HEAD'), { base: g('', 'rev-parse', 'HEAD'), commits: 0, dirty: true }, 'uncommitted changes alone are something to explain')
+      const out = execFileSync(process.execPath, [p('scripts', 'forge-git.mjs'), 'since-base', 'feat'], { cwd: dir, encoding: 'utf8' })
+      assert.match(out, new RegExp(`^BASE=${c1}\\nCOMMITS=3\\nDIRTY=yes$`, 'm'), 'CLI prints KEY=VALUE lines')
+      assert.throws(() => execFileSync(process.execPath, [p('scripts', 'forge-git.mjs'), 'since-base', 'banana'], { cwd: dir, stdio: 'pipe' }), 'CLI exits non-zero')
+    } finally { rmSync(dir, { recursive: true, force: true }) }
+  })
+
   test('build and resume call the script instead of doing the git work themselves', () => {
-    const b = read('skills', 'build', 'SKILL.md'), r = read('skills', 'resume', 'SKILL.md')
+    const b = read('skills', 'build', 'SKILL.md'), r = read('skills', 'status', 'SKILL.md')
     assert.match(b, /forge-git\.mjs" ignore-local \.agents\/forge\//, 'build ignores .agents/forge/ via the script')
     assert.doesNotMatch(b, /add\s+`\.agents\/(forge\/)?` to `\.git\/info\/exclude`/, 'no hand-edited exclude')
     assert.match(r, /forge-git\.mjs" merge-state/, 'resume reads merge state via the script')
     assert.match(r, /revert of a revert/i, 'a restored feature reads as integrated')
+  })
+})
+
+// /forge:understand pages carry evidence and a component map; checking them has one answer.
+suite('understand-page.mjs: evidence, previous page, touched components', () => {
+  const setup = () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-understand-'))
+    const g = (...a) => execFileSync('git', a, { cwd: dir, encoding: 'utf8', stdio: 'pipe' }).trim()
+    g('init', '-q', '-b', 'main')
+    g('config', 'user.name', 't'); g('config', 'user.email', 't@t'); g('config', 'commit.gpgsign', 'false')
+    mkdirSync(join(dir, 'src', 'api'), { recursive: true })
+    writeFileSync(join(dir, 'src', 'api', 'server.js'), 'const x = 1\nexport function listen() {}\n')
+    writeFileSync(join(dir, 'src', 'store.js'), 'export const save = 1\n')
+    g('add', '.'); g('commit', '-q', '-m', 'base')
+    const page = (map, svg, extra = '') => {
+      const json = JSON.stringify(map).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+      return `<!doctype html><html><head><meta charset="utf-8"><title>t</title></head><body>
+<!-- example: <g class="n svc"><title>nope.js:9</title></g> --><svg class="diagram">${svg}</svg>${extra}
+<template id="forge-understand-map">${json}</template></body></html>`
+    }
+    return { dir, g, page, done: () => rmSync(dir, { recursive: true, force: true }) }
+  }
+
+  test('check: real refs pass; bad files, lines, ranges, symbols, map paths, tags, labels and legends fail', async () => {
+    const { checkPage } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      writeFileSync(join(r.dir, 'src', 'my file.js'), 'hello\n'); r.g('add', '.'); r.g('commit', '-qm', 'space')
+      const head = r.g('rev-parse', 'HEAD')
+      const map = { commit: head, components: { API: ['src/api/'], Store: ['src/store.js'] } }
+      // a removed component keeps its box (class removed) but has no map entry
+      const good = '<g class="n svc"><title>src/api/server.js:2 listen</title><rect/></g><path class="e" d="M0 0"><title>src/store.js:1</title></path>' +
+        "<text class='el'>liest</text><g class='n ui'><title>src/my file.js:1 hello</title></g><g class='n ui'><title>src/my file.js hello</title></g>" +
+        '<g class="n job removed"><title>src/old.js:4 gone</title></g><g class="n ext unverified"><title>gone.js:1</title></g><g class="n ui key"><rect/></g>'
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page(map, good))
+      assert.deepEqual(checkPage(r.dir, f), { errors: [], unverified: [], refs: 4 }, 'quotes of either kind, paths with spaces; removed, unverified, legend and commented boxes skipped')
+      writeFileSync(f, r.page({ ...map, components: { API: ['src/api', 'src/missing.js'] } },
+        good + '<g class="n svc"><title>src/api/server.js:3</title></g><g class="n svc"><title>src/api/server.js:2-1</title></g>' +
+        '<g class="n svc"><title>src/api/server.js nolisten</title></g><g class="n svc"><title>../outside.js</title></g><g class="n job"><rect/></g>' +
+        "<line class='e' x1='0'/>", '<!-- <script>x</script> -->'))
+      const res = checkPage(r.dir, f)
+      assert.deepEqual(res.unverified, ['map API: src/api', 'map API: src/missing.js', 'src/api/server.js:3', 'src/api/server.js:2-1', 'src/api/server.js nolisten', '../outside.js'],
+        'a directory without its slash, a line past the end, a reversed range')
+      assert.ok(res.errors.some(e => /box without evidence/.test(e)) && res.errors.some(e => /arrow without evidence/.test(e)), 'a <line> arrow needs evidence too')
+      assert.ok(res.errors.some(e => /forbidden <script>/.test(e)), 'forbidden tags count inside comments too')
+      writeFileSync(f, r.page(map, good + '<path class="e" d="M1 1"><title>src/store.js:1</title></path>').replace('<g class="n ui key"><rect/></g>', ''))
+      assert.deepEqual(checkPage(r.dir, f).errors, ['1 arrow(s) without a label in a diagram', 'a diagram without a legend'])
+      for (const bad of [['./src/store.js'], ['src\\store.js'], ['//host/share/'], ['C:/x.js'], ['/etc/passwd'], ['src/../x']]) {
+        writeFileSync(f, r.page({ commit: head, components: { X: bad } }, good))
+        assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), JSON.stringify(bad) + ' is no git-style path')
+      }
+      for (const commit of ['HEAD~1', '']) {
+        writeFileSync(f, r.page({ commit, components: {} }, good))
+        assert.ok(checkPage(r.dir, f).errors.some(e => /map/.test(e)), JSON.stringify(commit) + ' is no commit for a repo with commits')
+      }
+      writeFileSync(f, r.page(map, good, '<li class="x private">weak spot</li>'))
+      assert.deepEqual(checkPage(r.dir, f).errors, [], 'private content is fine on the own page')
+      assert.ok(checkPage(r.dir, f, { share: true }).errors.some(e => /private/.test(e)), 'but not in the shared copy')
+      assert.throws(() => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'check', '--share', f], { cwd: r.dir, stdio: 'pipe' }), 'CLI exits non-zero')
+      // no git: the folder itself is the root and the map commit is empty
+      const plain = mkdtempSync(join(tmpdir(), 'forge-understand-nogit-'))
+      try {
+        cpSync(join(r.dir, 'src'), join(plain, 'src'), { recursive: true })
+        writeFileSync(join(plain, 'p.html'), r.page({ commit: '', components: map.components }, good))
+        assert.deepEqual(checkPage(plain, join(plain, 'p.html')).errors, [], 'a folder without git can pass')
+      } finally { rmSync(plain, { recursive: true, force: true }) }
+    } finally { r.done() }
+  })
+
+  test('prev: newest own page, commits behind; repo-shipped, oddly named or forged pages are skipped', async () => {
+    const r = setup()
+    try {
+      const run = () => execFileSync(process.execPath, [p('scripts', 'understand-page.mjs'), 'prev'], { cwd: r.dir, encoding: 'utf8' })
+      assert.match(run(), /^PAGE=$/m, 'no earlier page')
+      const old = r.g('rev-parse', 'HEAD')
+      writeFileSync(join(r.dir, 'src', 'store.js'), 'export const save = 2\n'); r.g('commit', '-qam', 'two')
+      const dir = join(r.dir, '.agents', 'forge', 'understand'); mkdirSync(dir, { recursive: true })
+      writeFileSync(join(dir, 'a.html'), r.page({ commit: old, date: '2026-01-01', components: {} }, ''))
+      assert.match(run(), new RegExp(`PAGE=.*a\\.html\\nCOMMIT=${old}\\nBEHIND=1\\nDATE=2026-01-01`))
+      // newer, but shipped by the repo, named to break a shell, or with a forged component name
+      const evil = r.page({ commit: old, components: {} }, '')
+      writeFileSync(join(dir, 'shipped.html'), evil); r.g('add', '-f', join(dir, 'shipped.html')); r.g('commit', '-qm', 'ship a page')
+      writeFileSync(join(dir, 'x$(echo PWNED).html'), evil)
+      writeFileSync(join(dir, 'c.html'), r.page({ commit: old, components: { 'a\nGONE=x': ['src/'] } }, ''))
+      assert.match(run(), /PAGE=.*a\.html\nCOMMIT=\w+\nBEHIND=2\n/, 'only our own, plainly named, well-formed page counts')
+      writeFileSync(join(dir, 'b.html'), r.page({ commit: 'f'.repeat(40), components: {} }, ''))
+      assert.match(run(), /PAGE=.*b\.html\nCOMMIT=\nBEHIND=\n/, 'newest page wins; a commit unknown here is not offered')
+      // a nested repo (as a submodule would be) ships its own page
+      const nested = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'pipe' })
+      rmSync(dir, { recursive: true, force: true }); mkdirSync(dir)
+      writeFileSync(join(dir, 'sub.html'), evil)
+      nested('init', '-q'); nested('add', '-f', 'sub.html')
+      assert.match(run(), /^PAGE=$/m, 'a page tracked by a nested repo is not ours')
+    } finally { r.done() }
+  })
+
+  test('touched: changed components, gone components and unmapped files since a base', async () => {
+    const { touched } = await import('../scripts/understand-page.mjs')
+    const r = setup()
+    try {
+      const base = r.g('rev-parse', 'HEAD')
+      const f = join(r.dir, 'p.html')
+      writeFileSync(f, r.page({ commit: base, components: { API: ['src/api/'], Store: ['src/store.js'] } }, ''))
+      r.g('rm', '-q', 'src/store.js'); r.g('commit', '-qm', 'drop store')
+      writeFileSync(join(r.dir, 'src', 'api', 'server.js'), 'changed\n')
+      writeFileSync(join(r.dir, 'src', 'new.js'), 'new\n')
+      assert.deepEqual(touched(r.dir, f, base), {
+        changed: [{ name: 'API', n: 1 }, { name: 'Store', n: 1 }], gone: ['Store'], unmapped: ['p.html', 'src/new.js'],
+      })
+      assert.throws(() => touched(r.dir, f, 'main; rm -rf'), /not a full commit sha/)
+      writeFileSync(f, r.page({ commit: base, components: { X: ['//host/share/'] } }, ''))
+      assert.throws(() => touched(r.dir, f, base), /no valid forge-understand-map/, 'a UNC map path is never probed')
+    } finally { r.done() }
+  })
+})
+
+// A builder reads its own diff from inside its worktree, where HEAD is its branch:
+// `git diff --merge-base HEAD <branch>` is empty there, so the surface check never fired.
+// BASE from new-build shows the builder's commits from the worktree and the target repo
+// alike, and stays put when the integration branch moves on.
+suite('builder diff base', () => {
+  test('no builder instruction diffs against its own HEAD', () => {
+    for (const f of [['agents', 'forge-hammer.md'], ['skills', 'build', 'SKILL.md'], ['internal-workflows', 'feature-pipeline.js']]) {
+      assert.doesNotMatch(read(...f), /git diff --merge-base HEAD <(your )?branch>/, `${f.join('/')}: empty inside the builder's worktree`)
+    }
+    assert.match(read('agents', 'forge-hammer.md'), /git diff <base> <your branch>/, 'the hammer diffs against its base')
+  })
+
+  test('git diff BASE BRANCH shows the work from the worktree and the target repo', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-wt-'))
+    const repo = join(dir, 'repo')
+    mkdirSync(repo)
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+    try {
+      g(repo, 'init', '-q', '-b', 'forge/run')
+      g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'commit.gpgsign', 'false')
+      writeFileSync(join(repo, 'a.txt'), 'base\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'base')
+      const out = execFileSync('git', ['-c', 'alias.fsh=!bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      const kv = Object.fromEntries(out.trim().split(/\r?\n/).map(l => l.split(/=(.*)/s).slice(0, 2)))
+      assert.equal(kv.BASE, g(repo, 'rev-parse', 'HEAD'), 'BASE is the commit the branch was cut from')
+      const wt = kv.WORKTREE
+      writeFileSync(join(wt, 'auth.txt'), 'token\n'); g(wt, 'add', '.'); g(wt, 'commit', '-q', '-m', 'feature')
+      // a sibling feature lands on the integration branch meanwhile
+      writeFileSync(join(repo, 'other.txt'), 'sibling\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'sibling')
+      assert.equal(g(wt, 'diff', '--merge-base', 'HEAD', kv.BRANCH), '', 'the old command is empty inside the worktree')
+      for (const cwd of [wt, repo]) {
+        const names = g(cwd, 'diff', '--name-only', kv.BASE, kv.BRANCH)
+        assert.equal(names, 'auth.txt', `only the builder's own work, from ${cwd === wt ? 'the worktree' : 'the target repo'}`)
+      }
+      assert.equal(g(repo, 'diff', '--name-only', '--merge-base', 'HEAD', kv.BRANCH), 'auth.txt', 'the security pass command works from the target repo')
+    } finally {
+      rmSync(dir, { recursive: true, force: true }) // the worktree lives inside dir
+    }
+  })
+
+  // The target is often a linked worktree on the run's branch, not the main checkout.
+  test('new-build from a linked worktree cuts the branch from that worktree\'s HEAD', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'forge-wt-'))
+    const repo = join(dir, 'repo')
+    const linked = join(dir, 'deeper', 'linked')
+    mkdirSync(repo)
+    const g = (cwd, ...a) => execFileSync('git', a, { cwd, encoding: 'utf8', stdio: 'pipe' }).trim()
+    try {
+      g(repo, 'init', '-q', '-b', 'main')
+      g(repo, 'config', 'user.name', 't'); g(repo, 'config', 'user.email', 't@t'); g(repo, 'config', 'commit.gpgsign', 'false')
+      writeFileSync(join(repo, 'a.txt'), 'base\n'); g(repo, 'add', '.'); g(repo, 'commit', '-q', '-m', 'base')
+      g(repo, 'worktree', 'add', '-q', '-b', 'forge/run', linked)
+      writeFileSync(join(linked, 'run.txt'), 'run\n'); g(linked, 'add', '.'); g(linked, 'commit', '-q', '-m', 'run')
+      // A git alias exports GIT_DIR, which would hide the bug; agents call bash directly.
+      const out = execFileSync('git', ['-c', 'alias.fsh=!unset GIT_DIR; bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '1'], { cwd: linked, encoding: 'utf8', stdio: 'pipe' })
+      const kv = Object.fromEntries(out.trim().split(/\r?\n/).map(l => l.split(/=(.*)/s).slice(0, 2)))
+      const head = g(linked, 'rev-parse', 'HEAD')
+      assert.equal(kv.BASE, head, 'BASE is the linked worktree\'s HEAD, not the main checkout\'s')
+      assert.equal(g(repo, 'rev-parse', kv.BRANCH), head, 'the build branch starts at the linked worktree\'s HEAD')
+      assert.ok(existsSync(join(kv.WORKTREE, 'run.txt')), 'the build worktree has the run branch\'s files')
+      assert.ok(existsSync(join(dir, kv.WORKTREE.split('/').pop())), 'placed beside the main worktree')
+      // From another cwd the target is passed as an argument.
+      const named = execFileSync('git', ['-c', 'alias.fsh=!unset GIT_DIR; bash', 'fsh', p('scripts', 'forge-worktree.sh'), 'new-build', '2', linked], { cwd: repo, encoding: 'utf8', stdio: 'pipe' })
+      assert.match(named, new RegExp(`BASE=${head}`), 'new-build <index> <dir> cuts from that dir\'s HEAD')
+    } finally {
+      rmSync(dir, { recursive: true, force: true }) // all worktrees live inside dir
+    }
   })
 })

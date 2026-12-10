@@ -1,0 +1,110 @@
+<!doctype html>
+<!-- /forge:understand page. Fill every slot in double braces; every value taken from the analysed repo
+     is HTML-escaped (& < > " '). The CSP keeps the page offline and script-free: diagrams are inline SVG.
+     Drop this comment and the rules comment below from the finished page. -->
+<html lang="{{LANG}}">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{TITLE}}</title>
+<style>
+  :root { --bg:#fff; --fg:#1f1e1d; --muted:#5f5b55; --line:#d8d4cc; --box:#f6f4ef; --edge:#8a857d; --accent:#c2410c;
+    --ui:#2563eb; --svc:#059669; --store:#7c3aed; --job:#b45309; --ext:#64748b; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#18181b; --fg:#ececec; --muted:#a1a1aa; --line:#3f3f46; --box:#202024;
+    --edge:#71717a; --accent:#fb923c; --ui:#60a5fa; --svc:#34d399; --store:#a78bfa; --job:#fbbf24; --ext:#94a3b8; } }
+  body { font: 16px/1.55 system-ui, sans-serif; color: var(--fg); background: var(--bg); max-width: 60rem; margin: 2rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin-bottom: .2rem; } h2 { margin-top: 2.2rem; border-bottom: 1px solid var(--line); }
+  .meta, figcaption, .src { color: var(--muted); font-size: .85rem; }
+  .stale { border-left: 3px solid var(--accent); padding: .3rem .7rem; background: var(--box); font-size: .92rem; }
+  code { font: .88em ui-monospace, Consolas, monospace; background: var(--box); padding: 0 .25em; }
+  ol li, ul li { margin: .25rem 0; }
+  table { border-collapse: collapse; font-size: .92rem; margin: .5rem 0 1rem; }
+  th, td { border: 1px solid var(--line); padding: .3rem .55rem; text-align: left; vertical-align: top; }
+  th { background: var(--box); }
+  .unverified { color: var(--accent); font-weight: 600; }
+  details.comp { border: 1px solid var(--line); border-radius: 8px; padding: .35rem .8rem; margin: .4rem 0; }
+  details.comp summary { cursor: pointer; } details.comp[open] summary { margin-bottom: .3rem; }
+  details.comp ul { margin: .2rem 0 .4rem; padding-left: 1.2rem; }
+  .dot { display: inline-block; width: .7em; height: .7em; border-radius: 3px; margin-right: .4em; background: var(--c); }
+  .ui { --c: var(--ui); } .svc { --c: var(--svc); } .store { --c: var(--store); } .job { --c: var(--job); } .ext { --c: var(--ext); }
+  figure { margin: 1rem 0; overflow-x: auto; }
+  svg.diagram { max-width: 100%; height: auto; font: 13px system-ui, sans-serif; }
+  svg.diagram .zone { fill: var(--box); stroke: var(--line); stroke-dasharray: 6 4; rx: 12; }
+  svg.diagram .zone.out { fill: none; }
+  svg.diagram .zl { font-size: 11px; fill: var(--muted); letter-spacing: .04em; text-transform: uppercase; }
+  svg.diagram .e { fill: none; stroke: var(--edge); stroke-width: 1.4; marker-end: url(#arrow); }
+  svg.diagram .e.unverified { stroke: var(--accent); stroke-dasharray: 5 4; }
+  svg.diagram .el { font-size: 11px; fill: var(--muted); paint-order: stroke; stroke: var(--bg); stroke-width: 5px; stroke-linejoin: round; }
+  svg.diagram .n rect { fill: color-mix(in srgb, var(--c) 11%, var(--bg)); stroke: var(--c); stroke-width: 1.5; rx: 8; }
+  svg.diagram .n.unverified rect { stroke-dasharray: 5 4; }
+  svg.diagram .n.added rect { stroke-width: 3; }
+  svg.diagram .n.removed { opacity: .5; } svg.diagram .n.removed .name { text-decoration: line-through; }
+  svg.diagram .name { font-weight: 600; fill: var(--fg); text-anchor: middle; }
+  svg.diagram .file { font: 11px ui-monospace, Consolas, monospace; fill: var(--muted); text-anchor: middle; }
+  svg.diagram .badge { font-weight: 700; fill: var(--c); text-anchor: end; }
+  svg.diagram .lk { font-size: 12px; fill: var(--muted); }
+  svg.diagram .key rect { rx: 3; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" aria-hidden="true" style="position:absolute"><defs>
+  <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" style="fill:var(--edge);stroke:none"/></marker>
+</defs></svg>
+
+<h1>{{TITLE}}</h1>
+<p class="meta">{{REPO}} · {{COMMIT}} · {{DATE}} · {{MODE}}</p>
+
+<!-- DIAGRAM RULES (same for the building blocks, a flow and the since view).
+  Grid: column c (0-3) -> x = 40 + 224*c; row r -> y = 50 + 120*r. Box 160 x 56; a box over two
+    columns is 384 wide. viewBox "0 0 912 H", legend at y = 22 + 120*rows, H = legend y + 28.
+  Size: 5-9 own components, at most 4 outside ones. More -> merge by responsibility.
+  Box: <g class="n TYPE"> with <title> first, then rect, name (<= 18 chars) at y+23 and the file
+    (path:line, <= 24 chars, shorten as .../file.js) at y+41, both at x + width/2.
+  TYPE: ui (what a person sees) · svc (service, API, library layer) · store (database, file, cache)
+    · job (timer, worker, queue, spawned process) · ext (outside the repo: SaaS, CLI, model API).
+  Zones: rect.zone around the own system, rect.zone.out around the outside boxes, 20 px outside
+    the boxes they hold, so two zones leave a 24 px strip between them. Labels text.zl: own
+    zone at x+12, y+18 (rows start 30 px below its top); outside zone at its bottom-left,
+    x+12, zone bottom - 6, where no arrow passes. Name the boundary that matters: "this
+    machine" vs "outside", or browser / server / cloud.
+  Arrows: <path class="e"> only with M, H, V (right angles), drawn before the boxes, from a box
+    edge to a box edge. Rows: straight V between adjacent rows; same row: straight H between
+    adjacent columns; anything else bends once in the 64 px gap (y = source bottom + 32) and
+    never passes through a box. No two arrows share a segment; at most two crossings.
+  Labels: every arrow has one text.el, a verb or protocol, <= 12 chars. Vertical arrow: x = line + 6, y = gap middle,
+    text-anchor="start". Horizontal: x = segment middle, y = line - 8, text-anchor="middle".
+    An arrow that crosses into another zone: label in the strip between the zone borders.
+  Evidence: every box and every arrow has <title>path:line symbol</title> as its first child;
+    `understand-page.mjs check` verifies it. Not verifiable -> add class "unverified" or drop it.
+  Since view: class added | changed | removed on the box plus a badge text.badge at
+    (x + width - 8, y + 14): "+", "~", "−". Legend in every diagram, the flow too: only the
+    types used, plus the badges or the dashed key when present.
+  Flow: same grid, <= 8 steps, 4 per row, row 2 runs right to left; name = "n verb", type of the
+    component the step belongs to; every arrow labelled like above.
+<figure>
+  <svg class="diagram" viewBox="0 0 912 316" role="img" aria-label="Building blocks">
+    <rect class="zone" x="20" y="20" width="872" height="106"/><text class="zl" x="32" y="38">This machine</text>
+    <rect class="zone out" x="20" y="150" width="872" height="96"/><text class="zl" x="32" y="240">Outside</text>
+    <path class="e" d="M200 78H264"><title>src/app.ts:12 fetchJson</title></path>
+    <path class="e" d="M344 106V170"><title>server/api.ts:40 callModel</title></path>
+    <g class="n ui"><title>src/app.ts:1</title><rect x="40" y="50" width="160" height="56"/><text class="name" x="120" y="73">Web UI</text><text class="file" x="120" y="91">src/app.ts</text></g>
+    <g class="n svc"><title>server/api.ts:8 createServer</title><rect x="264" y="50" width="160" height="56"/><text class="name" x="344" y="73">API</text><text class="file" x="344" y="91">server/api.ts:8</text></g>
+    <g class="n ext"><title>server/api.ts:40 callModel</title><rect x="264" y="170" width="160" height="56"/><text class="name" x="344" y="193">Model API</text><text class="file" x="344" y="211">server/api.ts:40</text></g>
+    <text class="el" x="232" y="70" text-anchor="middle">POST /api</text>
+    <text class="el" x="350" y="138" text-anchor="start">HTTPS</text>
+    <g class="n ui key"><rect x="20" y="262" width="14" height="14"/><text class="lk" x="40" y="273">UI</text></g>
+    <g class="n svc key"><rect x="140" y="262" width="14" height="14"/><text class="lk" x="160" y="273">Service</text></g>
+    <g class="n ext key"><rect x="260" y="262" width="14" height="14"/><text class="lk" x="280" y="273">Outside</text></g>
+  </svg>
+</figure>
+<details class="comp"><summary><span class="dot svc"></span><b>API</b> · answers the UI, calls the model</summary>
+  <ul><li>Key files: <code>server/api.ts</code>, <code>server/model.ts</code></li><li class="private">Fragile: no timeout on the model call (<code>server/api.ts:40</code>)</li></ul>
+</details>
+-->
+{{SECTIONS}}
+
+<p class="meta">Written by /forge:understand from the code at {{COMMIT}}. <span class="unverified">Orange</span> or dashed = not verified in the code.</p>
+<template id="forge-understand-map">{{MAP}}</template>
+</body>
+</html>

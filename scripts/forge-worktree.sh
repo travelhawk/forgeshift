@@ -11,14 +11,15 @@
 # to live in the shell — PID + epoch-seconds + $RANDOM, unique across concurrent and
 # repeated runs, all digits/hyphens so it is a valid git ref and path component.
 #
-# Run it with cwd inside the target repo (any worktree of it) — every git op is anchored
-# to that repo's MAIN worktree, so the script's own on-disk location is irrelevant (it can
-# live in the harness while operating on a product under projects/). Machine-readable
+# Run it with cwd inside the target repo (any worktree of it), or give new-build the target
+# as [dir]: it cuts from that worktree's HEAD. Worktrees are placed beside the repo's MAIN
+# worktree, so the script's own on-disk location is irrelevant (it can live in the harness
+# while operating on a product under projects/). Machine-readable
 # KEY=VALUE lines go to stdout so a caller can `eval "$(forge-worktree.sh new-build 3)"`;
 # human diagnostics go to stderr.
 #
 # Usage:
-#   forge-worktree.sh new-build <index>              -> stdout: BRANCH=..  WORKTREE=..
+#   forge-worktree.sh new-build <index> [dir]        -> stdout: BRANCH=..  WORKTREE=..  BASE=..
 #   forge-worktree.sh new-detached <role> <index> <branch>  -> stdout: WORKTREE=..
 #   forge-worktree.sh clean <worktree-path>          -> stdout: CLEANED=..
 set -eu
@@ -34,6 +35,9 @@ root() {
 
 suffix() { echo "$(date +%s)-$$-${RANDOM}"; }
 
+# An agent's cwd does not always persist, so new-build takes the target explicitly.
+if [ "$sub" = new-build ] && [ -n "${2:-}" ]; then cd "$2"; fi
+
 ROOT="$(root)"
 [ -n "$ROOT" ] || { echo "forge-worktree: not inside a git repository (cd into the target repo first)" >&2; exit 1; }
 git -C "$ROOT" worktree prune 2>/dev/null || true
@@ -44,9 +48,15 @@ case "$sub" in
     sfx="$(suffix)"
     branch="feature/wf-${idx}-${sfx}"
     wt="$(dirname "$ROOT")/wf-build-${idx}-${sfx}"
-    git -C "$ROOT" worktree add -b "$branch" "$wt" 1>&2
+    # Cut from the HEAD of the worktree we were called in, which may be a linked one;
+    # -C "$ROOT" alone would cut from the main worktree's HEAD.
+    base="$(git rev-parse HEAD)"
+    git -C "$ROOT" worktree add -b "$branch" "$wt" "$base" 1>&2
     echo "BRANCH=${branch}"
     echo "WORKTREE=${wt}"
+    # The commit the branch was cut from: `git diff BASE BRANCH` is the builder's own work
+    # from any worktree, even after the integration branch moves on.
+    echo "BASE=${base}"
     ;;
   new-detached)
     role="${1:?new-detached needs <role>}"; idx="${2:?new-detached needs <index>}"; branch="${3:?new-detached needs <branch>}"
@@ -62,7 +72,7 @@ case "$sub" in
     echo "CLEANED=${wt}"
     ;;
   *)
-    echo "usage: forge-worktree.sh {new-build <index> | new-detached <role> <index> <branch> | clean <path>}" >&2
+    echo "usage: forge-worktree.sh {new-build <index> [dir] | new-detached <role> <index> <branch> | clean <path>}" >&2
     exit 2
     ;;
 esac

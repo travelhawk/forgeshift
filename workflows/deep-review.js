@@ -145,7 +145,7 @@ const all = await parallel(DIMENSIONS.map(d => () =>
     DATA_SAFETY +
     `Read the surrounding code, not just the diff — a change can be wrong only in context. ` +
     `CONTEXT BUDGET: the scope, the files it touches, their direct callers and tests — nothing more. ` +
-    `Do NOT read the full spec, PROGRESS, ADRs, docs, or unrelated modules; everything you need is in ` +
+    `Do NOT read the full spec, ADRs, docs, or unrelated modules; everything you need is in ` +
     `the scope and the code around it. ` +
     `Report every issue you find, including ones you are uncertain about — a separate verification step filters. ` +
     `Do NOT report style nits, naming preferences, or hypothetical issues with no concrete failure scenario. ` +

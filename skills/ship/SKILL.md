@@ -29,7 +29,7 @@ the product. Resolve their home once and reuse it this session:
 
 ## 2. Automated gate
 
-Run the `release-gate` workflow, `$FORGE_HOME/workflows/release-gate.js` by absolute path —
+Run the `release-gate` workflow, `$FORGE_HOME/internal-workflows/release-gate.js` by absolute path —
 Claude Code: the Workflow tool with that file as `scriptPath`; any other host: `node
 "$FORGE_HOME/bin/forge-run.mjs" release-gate --args-file <json>` — with `args: {dir: "<absolute product root>", context:
 "<version + change summary>"}`. It runs static/security/docs checks in parallel, then
@@ -51,7 +51,8 @@ otherwise fire the workflow:
 
 **NO-SHIP verdict blocks the release. Fix the blockers and re-run; never override.**
 If a gate was `skipped` because the project lacks the tooling (no linter configured),
-decide with the user: add the tooling now, or accept and record the gap in PROGRESS.md.
+decide with the user: add the tooling now, or accept and record the gap in the release notes
+(`docs/releases/<version>.md`).
 A skipped TESTS gate is never acceptable — that means wrong directory or a broken
 test setup; fix it.
 
@@ -97,15 +98,13 @@ gaps are report notes, not blockers.
 ## 5. Close
 
 Report: version, gate evidence summary, release-kit location (or why skipped),
-deploy URL/artifact, post-deploy check result. Add the release to PROGRESS.md session
-log. If anything was skipped or accepted as a gap, it's in the report — plainly, not
+deploy URL/artifact, post-deploy check result. If anything was skipped or accepted as a gap, it's in the report — plainly, not
 in a footnote.
 
-**First release with a GitHub remote → leave the build phase.** Run
-`node "$FORGE_HOME/scripts/retire-progress.mjs" --dry-run`, show the user the planned issues,
-then run it without `--dry-run` and commit: `chore: move open features to issues`. Product
-`AGENTS.md`: point "State" and "Session start" at the issues. No remote → keep `PROGRESS.md`.
+**Team mode** (only when the user asks for it, GitHub remote needed): run
+`node "$FORGE_HOME/scripts/forge-features.mjs" --issues --dry-run`, show the user the planned
+issues, then run it without `--dry-run`. Product `AGENTS.md`: note team mode in "State".
 
-**Next →** `/forge:status` to record the release and set the next handoff; `/forge:next`
+**Next →** `/forge:status` to confirm the state after the release; `/forge:next`
 when the following version's scope is ready. On a NO-SHIP that was overridden into a
 partial release, name the gap-closing `/forge:fix` instead.

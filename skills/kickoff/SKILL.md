@@ -67,7 +67,7 @@ reference touchstone — with a cheap visual mock where it helps. The winner lan
 **Art direction** section and binds every builder and every visual checkpoint.
 
 A genuinely hard architecture question (wide solution space, expensive to reverse) → offer the
-`design-panel` workflow rather than guessing.
+`decision-panel` workflow rather than guessing.
 
 ## 3. Stack
 
@@ -98,9 +98,7 @@ are approved.**
    `$FORGE_HOME/templates/PROJECT-AGENTS.md` (real stack, commands, conventions) plus a
    one-line `CLAUDE.md` holding `@AGENTS.md` (Claude Code reads only that name),
    `docs/adr/001-stack.md` from `$FORGE_HOME/templates/ADR.md`.
-4. `PROGRESS.md` from the template: the V1 features as F#-rows carrying their **tier +
-   justification**, a health baseline, and a seeded "Next session should".
-5. Wire the test runner and add one smoke test that actually runs (`app boots` / `CLI prints
+4. Wire the test runner and add one smoke test that actually runs (`app boots` / `CLI prints
    version`). **Avoid fixed ports where the stack allows it:** dev, preview and e2e servers
    read `PORT` and fall back to a free port, so parallel runs do not collide. Add CI in two levels: feature
    branches run typecheck, lint and the fast suite under a hard timeout; main runs the full
@@ -108,15 +106,16 @@ are approved.**
    dev-server boot. Boot check: start it in the background,
    poll until it responds, then **kill the whole process tree** — Windows: `taskkill //F //T
    //PID <pid>` or `npx kill-port <port>`; a bare `kill` leaves node holding the port.
-6. Commit: `chore: scaffold <name> (<stack summary>)`.
+5. Commit: `chore: scaffold <name> (<stack summary>)`.
 
-The scaffold ships a spec, one ADR, a PROGRESS and a project `AGENTS.md` — no other docs.
+The scaffold ships a spec (V1 features as F#-rows with **tier + justification**), one ADR and
+a project `AGENTS.md` — no other docs, no status file.
 
 ## 5. Handoff — straight into the build, same session
 
 Report: spec location, stack + why, what was verified (with command output), the feature list.
 Then offer the continuation **in this session**. No new session needed: everything the build
-needs is on disk in `docs/SPEC.md` + `PROGRESS.md`.
+needs is on disk in `docs/SPEC.md`.
 
 - **Default: `/forge:build` now.** Suggest `/compact` first if the interview ran long.
 - `/forge:feature F1` for a supervised first slice instead.

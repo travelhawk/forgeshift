@@ -27,11 +27,11 @@ No runnable web UI (CLI, API, library) → report "no UI to capture" and stop.
 Nothing else in the build loop owns the README, so a scaffold ships with its generator's
 boilerplate unless this pass replaces it. Write it yourself: you know what was built. Hand it
 to `forge-etcher` only for a large docs set; then brief: the product path, `docs/SPEC.md`,
-`PROGRESS.md`, the manifest scripts.
+the manifest scripts.
 
 Done means:
 - `README.md` describes the shipped product: what it does, how to start, the real scripts,
-  honest known gaps from `PROGRESS.md`. Every command it documents was run in this session;
+  honest known gaps (open features, criteria reported open). Every command it documents was run in this session;
   anything that cannot be run here (a live deploy, a paid API) is marked unverified.
 - committed docs that the run made wrong (setup, env vars, commands) are fixed. No new docs —
   CHANGELOG and release texts belong to `/forge:ship`.

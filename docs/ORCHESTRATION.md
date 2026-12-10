@@ -15,7 +15,7 @@ Code and `bin/forge-run.mjs` everywhere else — `HOSTS.md`.
 | 0 | Main session, solo | Single-file edits, questions, anything with tight feedback | 1x |
 | 1 | One subagent (`agents/`) | A bounded task with a clean interface: "review this diff", "research X", "write the tests for Y" | ~1-2x |
 | 2 | Parallel subagents | 2-5 independent bounded tasks | n× but wall-clock ÷n |
-| 3 | Workflow (`workflows/`) | Deterministic multi-stage fan-out: review-verify chains, judge panels, batch feature builds | 5-30x |
+| 3 | Workflow (`workflows/`, `internal-workflows/`) | Deterministic multi-stage fan-out: review-verify chains, judge panels, batch feature builds | 5-30x |
 
 ## When workflows earn their cost
 
@@ -27,7 +27,7 @@ Code and `bin/forge-run.mjs` everywhere else — `HOSTS.md`.
   overhead only once prose bookkeeping would juggle 3+ branches and verifies at once. (Codebase
   *mapping* is wide-independent too, but `/forge:understand` is a **skill** — no fail-closed
   gate, no code-only aggregation.)
-- **Wide decision spaces** (`design-panel`) — independent designers with different priors beat
+- **Wide decision spaces** (`decision-panel`) — independent designers with different priors beat
   one design iterated; iteration anchors on the first idea.
 - **Trust-but-verify gates** (`release-gate`) — parallel checks that must run commands and report
   evidence.
@@ -43,7 +43,7 @@ agent prompt, and a missing, empty or harness repo is refused before anything ch
 first agents of every workflow check the target themselves. No workflow spends an agent on a
 preflight. Arg coercion and the target check live in `lib/workflow-preamble.mjs`; the
 input-file fallback, which costs an agent only when args were lost, in `feature-pipeline.js`
-and `design-panel.js`.
+and `decision-panel.js`.
 
 `feature-pipeline` tests each branch in isolation, so the merged whole is tested by no
 agent. Run the full suite on the merged result before calling the batch done. Re-run a NEW
@@ -69,7 +69,7 @@ failure once, targeted: it reproduces → stop the run; it clears → log it as 
    `deep-review` with `depth: "quick"` (one reviewer, one refuter) found 6/6 in two runs;
    the full review (9 agents) found 6/6 and 5/6, at three times the tokens.
 4. **Scope-box the context.** Name what to read (diff, brief, specific files + their
-   callers/tests) AND what not to (full spec, PROGRESS, ADRs, memory, unrelated modules).
+   callers/tests) AND what not to (full spec, ADRs, memory, unrelated modules).
    "Explore for context" without bounds is a token leak: N subagents each crawling the repo
    re-pay the same reading N times. Exceptions where the broad read *is* the job: mappers
    (`/forge:understand`) and `forge-warden`'s project audit under `/forge:harden` — its
@@ -80,7 +80,7 @@ failure once, targeted: it reproduces → stop the run; it clears → log it as 
 
 ## When a workflow dies mid-run
 
-1. **Read-only workflows** (`deep-review`, `design-panel`, `release-gate`): nothing to clean up;
+1. **Read-only workflows** (`deep-review`, `decision-panel`, `release-gate`): nothing to clean up;
    partial results may be in the run output. Re-run, optionally scoped to what's missing.
    (`/forge:understand` likewise — its per-subsystem map files on disk are the salvage.)
 2. **`feature-pipeline`**: work survives as `feature/wf-*` branches (commits live in the shared

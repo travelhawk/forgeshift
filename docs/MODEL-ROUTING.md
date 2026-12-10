@@ -18,7 +18,7 @@ Claude Code runtime reads those tokens; every other host maps the tier itself (`
 **Top tier — opt-in, never a default.** Claude **Fable 5.1** and OpenAI **gpt-6-astra** cost
 $10 / $50, 2.5x Opus 5.5 and 5x Sol. Nothing in forge pins them. Raise the *session* to the
 top tier only for work that already failed on the default session — a bug that survived
-`/forge:debug-hard`, a review that keeps flip-flopping — or for one hard one-way-door
+`/forge:fix escalate`, a review that keeps flip-flopping — or for one hard one-way-door
 decision. Then drop back. Opus 5.5 at its default effort matches the previous top tier on
 most coding and review work at a fraction of the cost.
 
@@ -94,5 +94,5 @@ as scaffolding for older models now costs quality:
 ## Where the pins live
 
 The pins are code; this page is the policy behind them. Subagents: `model:`/`effort:` in each
-`agents/*.md`. Workflows: per `agent()` call in `workflows/*.js`. Judgment stages omit `model:`
+`agents/*.md`. Workflows: per `agent()` call in `workflows/*.js` and `internal-workflows/*.js`. Judgment stages omit `model:`
 and inherit the session. `npm test` checks every simulated call against the four tier aliases.

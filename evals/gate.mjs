@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { appendFileSync, readdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { loadSource, runWorkflow, SCENARIOS, CASES, ROOT } from './sim.mjs'
+import { loadWorkflow, runWorkflow, SCENARIOS, CASES, ROOT } from './sim.mjs'
 
 export const THRESHOLDS = {
   costUpFrac: 0.30,      // total agents or prompt chars: fail beyond +30% vs base
@@ -61,7 +61,7 @@ export async function collectMetrics(rev) {
   const scenarios = {}
   for (const c of CASES) {
     let src
-    try { src = loadSource(`workflows/${c.wf}.js`, rev) }
+    try { src = loadWorkflow(c.wf, rev) }
     catch { scenarios[c.scenario] = { missing: true }; continue }
     try {
       const { args, responder } = SCENARIOS[c.scenario]
