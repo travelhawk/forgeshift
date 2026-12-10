@@ -1,24 +1,29 @@
 ---
 name: status
-description: Project state report and session handoff - derives state fresh from docs/SPEC.md, git log, open PRs and a test run, reports what is landed/in-flight/next with evidence, and puts the handoff in the open PR body. Writes no file. `/forge:status resume` also recovers a stalled /forge:build or /forge:next run from .agents/forge/run.json and continues it. Use at session end, after milestones, when resuming after a break, or after a run died mid-way.
-argument-hint: "[optional: 'handoff' to force a full handoff write | 'resume' to recover and continue a stalled run]"
+description: Project state report and session handoff - derives state fresh from docs/SPEC.md, git log, open PRs and a test run, reports what is landed/in-flight/next with evidence, and puts the handoff in the open PR body. Writes no status file. `/forge:status resume` also recovers a stalled /forge:build or /forge:next run from .agents/forge/run.json and continues it. Use at session end, after milestones, when resuming after a break, or after a run died mid-way.
+argument-hint: "[optional: 'handoff' to write the handoff into the open PR body | 'resume' to recover and continue a stalled run]"
 ---
 
 # /forge:status — Ground truth, then handoff
 
-State is derived fresh every time, never maintained. This skill writes no file.
+State is derived fresh every time, never maintained. This skill writes no status file.
 
 ## 1. Derive state from reality (not from memory)
 
 - `git status` + `git log --oneline -15`: any uncommitted work? What actually landed?
 - `node "$FORGE_HOME/scripts/forge-features.mjs"` (`FORGE_HOME` resolved as in §4 step 1): each `docs/SPEC.md` feature as landed (a
-  `feat(F#)` commit on the default branch, with its SHA) or open.
+  `feat(F#)` commit in effect on the default branch, with its SHA) or open, with its spec section.
+  A first line `LEGACY:` comes before anything else: run it with `--migrate` (on `ASK`, ask the
+  user which features are done and pass them, e.g. `--migrate F1,F2`), commit on the default
+  branch or in a PR, then re-run.
 - `gh pr list --state open` (remote + `gh auth` present): what is in flight. Team mode: also
   `gh issue list --label forge`.
 - Run the test suite: current green/red state, with names of failures. A landed feature whose
   tests are red is reported as broken, not done.
 - An old product's `PROGRESS.md`: read it once as legacy input (tiers, notes), never write it;
   offer to remove it.
+- A feature that looks built (code and tests are there) but reads open lost its ID on the way
+  in. Suggest the repair, never run it unasked: `git commit --allow-empty -m "feat(F3): landed in <sha>"`.
 
 ## 2. Report
 

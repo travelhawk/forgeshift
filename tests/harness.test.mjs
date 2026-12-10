@@ -895,7 +895,9 @@ suite('2026-09-11 eval fixes', () => {
   // criteria stay open, and feature agents run the diff's tests, not the full suite.
   test('feature-pipeline: builders do not tick trackers; verifiers keep unproven criteria open', () => {
     const src = wf('feature-pipeline')
-    assert.match(src, /Commit subjects carry the feature ID/, 'builder commits carry feat(F#), there is no tracker to tick')
+    assert.match(src, /Every commit subject starts feat\(\$\{f\.id\}\):/, 'builder commits carry feat(<id>), there is no tracker to tick')
+    assert.match(src, /id: typeof f\.id === 'string'/, 'the pipeline input carries the spec ID')
+    assert.doesNotMatch(src, /when the feature has one/, 'the ID is required, not optional')
     assert.match(src, /not the full suite \(it belongs to the merge gate/, 'builder gate is typecheck + lint + diff tests (hard rule 3)')
     assert.match(src, /stays OPEN in the body's checklist with the reason/, 'the builder keeps unproven criteria open in its PR body')
     assert.ok(!/run the project's full relevant test suite/.test(src), 'old full-suite instruction removed')
@@ -1043,6 +1045,10 @@ suite('derived state: no PROGRESS.md', () => {
     assert.match(status, /PR body/, 'the handoff goes in the open PR body')
     assert.match(read('AGENTS.md'), /`feat\(F3\): \.\.\.`/, 'the commit convention is the done record')
     assert.match(read('skills', 'ship', 'SKILL.md'), /forge-features\.mjs" --issues --dry-run/, 'team mode dry-runs before creating issues')
+    assert.match(status, /`LEGACY:` comes before anything else/, 'status migrates a legacy product first')
+    const b = read('skills', 'build', 'SKILL.md')
+    assert.match(b, /earliest spec version section/, 'later spec sections are not open backlog')
+    assert.match(b, /Title: `feat\(F1,F3\): /, 'the delivery PR title carries every ID')
   })
 })
 

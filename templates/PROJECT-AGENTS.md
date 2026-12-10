@@ -13,7 +13,8 @@ review and CI follow this file and that playbook; the forge harness defers to th
 
 ## Session start
 
-1. Run `/forge:status`, or read "Next session should" in the open PR's body.
+1. Run `node "$FORGE_HOME/scripts/forge-features.mjs"` (or `/forge:status`) and read "Next
+   session should" in the open PR's body.
 2. Run the smoke test: `<command>` — green before new work starts.
 3. One feature per session unless features are trivially small.
 
@@ -35,6 +36,9 @@ review and CI follow this file and that playbook; the forge harness defers to th
 Rationale: `docs/adr/001-stack.md`.
 
 ## Conventions (only the ones that differ from framework defaults)
+
+- A commit that completes a spec feature starts `feat(F#):`; a PR delivering several lists them
+  all, `feat(F1,F3): ...`. Lost an ID? `git commit --allow-empty -m "feat(F3): landed in <sha>"`.
 
 - <e.g. server components by default; "use client" only for interactivity>
 - <e.g. DB access only through src/db/queries/ — never raw client in routes>

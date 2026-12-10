@@ -196,6 +196,9 @@ Everything is prefixed `forge-` and recorded in a manifest, so
 - **Models.** Off Claude, every tier starts on your host's default model. Map tiers to models
   in `~/.forge/config.json` — [docs/HOSTS.md](docs/HOSTS.md).
 - **Update:** `git pull`, then run the installer again.
+- **Upgrading to 0.18:** `PROGRESS.md` is gone. In a product that has one, the first
+  `/forge:status` runs `forge-features.mjs --migrate` once: one `feat(F#)` commit for the done
+  features, then state is derived from git.
 
 ## Getting started
 
@@ -210,8 +213,9 @@ Once installed, **start your agent inside your product folder** — `claude`, `c
 `/forge:kickoff` interviews you, writes `docs/SPEC.md`, picks a stack from a playbook, and
 scaffolds a **new product in the current folder** — its own git repo, its own `AGENTS.md`, a
 runnable test setup — then verifies the scaffold actually boots. Already have a codebase? Use
-`/forge:adopt <path>` instead, which reverse-engineers a spec and progress file from what's
-there.
+`/forge:adopt <path>` instead, which reverse-engineers a spec with its feature list from
+what's there. There is no progress file: `/forge:status` derives what is done from `feat(F#)`
+commits.
 
 Inherited code, or an agent built more than you followed? `/forge:understand` writes one
 HTML page for you, readable in five minutes: what the project does, a typed diagram of its

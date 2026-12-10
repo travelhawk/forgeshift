@@ -7,8 +7,11 @@ disable-model-invocation: true
 
 # /forge:build — the whole backlog, from plan to a delivered PR
 
-Build "$ARGUMENTS" (empty → every feature `node "$FORGE_HOME/scripts/forge-features.mjs"` lists
-as open; in team mode every open issue labelled `forge`, tier from its body). You own the outcome: plan, build, verify,
+Build "$ARGUMENTS" (empty → the open features of the earliest spec version section that has
+any, as `node "$FORGE_HOME/scripts/forge-features.mjs"` lists them; later sections are not
+backlog yet. Team mode: every open issue labelled `forge`, tier from its body. A `LEGACY:` line
+→ `/forge:status` migrates first). Every feature keeps its spec ID: commit subjects, pipeline
+entries and PR titles carry it, in every lane. You own the outcome: plan, build, verify,
 deliver. The user is asked only where a decision is open (§2); after that no questions, no
 per-feature check-ins. Failures are collected and reported at the end. The user can always
 interrupt. Vocabulary and the PR-boundary rule: `$FORGE_HOME/docs/LIFECYCLE.md`.
@@ -27,7 +30,8 @@ an independent check, real parallelism, or keeping your own context clear.
   --args-file <json>`. Always pass the product as their `dir` arg — workflows do not follow
   the shell `cd`.
 - Baseline or stop: clean tree, suite green — or a pre-existing red the user accepted,
-  **recorded in run.json**. That red is then the baseline every later check compares against, and it
+  **recorded in run.json** and as one `Known red: <tests> (accepted <date>)` line under the
+  product `AGENTS.md` Gotchas, so the next run finds it. That red is then the baseline every later check compares against, and it
   travels to verifiers as `known_failures`.
 - Record HEAD as the run's baseline SHA. With a remote, `gh auth status` must pass; delivery
   needs it. Read the product's `AGENTS.md`, `CONTRIBUTING.md` and `.github/`: their branch and
@@ -53,7 +57,7 @@ an independent check, real parallelism, or keeping your own context clear.
 
 **Size the run first.** A **small run** — about 6 features or fewer, on code you can hold in
 your context — has no waves: you build the features yourself, one after another, each on
-its own branch from the last merged state. No worktrees, no parallel merges, no per-feature
+its own branch from the last merged state, each commit subject `feat(F#): ...`. No worktrees, no parallel merges, no per-feature
 checks: the T1 check moves into the finish review, with the T1 paths as its priority. A
 small run needs no top model: say at the start that a Sonnet session is enough, and that you
 raise it only if a feature fails twice. Everything below is for larger runs.
@@ -151,7 +155,7 @@ How to run it:
   (`bash "$FORGE_HOME/scripts/forge-worktree.sh" new-build <n> "<product dir>"`).
 - **Waves of 3+ independent entries**: the `feature-pipeline` workflow does exactly the
   contract above in parallel and keeps your context clean. Fire it with
-  `{dir, forge_home: "$FORGE_HOME", features: [{feature, tier, done_criteria}], context, known_failures}`.
+  `{dir, forge_home: "$FORGE_HOME", features: [{id, feature, tier, done_criteria}], context, known_failures}`.
   Mirror the same object into `feature-pipeline.input.json` in the product root before
   invoking (args fallback), delete it after. A workflow-level error is a stop condition.
   Its `review_priority` (feature → named surfaces) becomes each feature's `surfaces`.
@@ -184,8 +188,7 @@ user's explicit go.
    SHA, stop the run and report. Bringing it back needs `git revert <revert-sha>` first; a
    plain re-merge of the branch silently keeps the old code out. Clears → log it as flaky (name + passed on
    retry) and continue.
-6. Collect each integrated feature's evidence for the delivery PR body, one
-   `feat(F#): <outcome>` line per feature so a squash merge keeps the IDs (team mode:
+6. Collect each integrated feature's evidence for the delivery PR body (team mode:
    `Closes #<issue>`); update
    `.agents/forge/run.json`, with each feature's named `surfaces`.
 
@@ -240,6 +243,8 @@ on the current branch.
    integration branch (parts with a build dependency stay together). Several PRs open in one
    batch: `bash "$FORGE_HOME/scripts/forge-pr.sh" open-all <manifest>`; one PR:
    `forge-pr.sh open`. Each targets the repo's main branch, never another feature's branch.
+   Title: `feat(F1,F3): <what the user gets>`, every delivered ID comma-separated: GitHub's
+   default squash keeps the title and commit subjects, not the PR body.
 2. PR text from the repo's `.github/pull_request_template.md` if it has one, else from its
    `AGENTS.md`, else: what the user gets, evidence (the pasted merge-gate and review results),
    deviations, risks. Per-feature `pr_body` data from the pipeline is raw material for it,

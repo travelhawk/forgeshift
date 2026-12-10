@@ -38,7 +38,8 @@ From the brief + manifests + README + git history, write into the project:
    already has a `CLAUDE.md`; then leave it and add the `@AGENTS.md` line on top.
 3. Open work (TODOs/FIXMEs worth a feature, open issues if the user wants) → F#-rows in a
    `### Next` section of the spec, tiered like the rest. No status file: the commit body
-   carries `feat(F1,…,Fn): as built` for the as-built rows, so `/forge:status` derives them
+   carries `feat(F1,F2,F3): as built` with every as-built ID written out (no ranges, no `…`),
+   so `/forge:status` derives them
    as landed.
 4. `docs/adr/` — one ADR-001 recording the CURRENT stack as-found (no rationale
    invented; "historical, adopted as-is").

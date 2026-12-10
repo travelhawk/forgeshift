@@ -152,8 +152,8 @@ carry the ID (`feat(F3): ...`), and `/forge:status` reads SPEC + git log + open 
 (`scripts/forge-features.mjs`). The handoff ("next session should": next step, open decision,
 trap) goes in the open PR body, only when a PR is open. Team mode, on the user's explicit
 request only: open features become issues labelled `forge` (`forge-features.mjs --issues`);
-the PR body then closes the issue. An old product's `PROGRESS.md` is read once as legacy
-input, never written.
+the PR body then closes the issue. An old product's `PROGRESS.md` is never written: `/forge:status`
+migrates it once (`forge-features.mjs --migrate`) into one `feat(F#)` baseline commit.
 
 **Issues are for work that outlives the run.** In team mode only; otherwise the backlog is
 the spec's later-version sections. A focused task, a bug fix or the slice a run builds now never
