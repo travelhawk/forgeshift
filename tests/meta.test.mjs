@@ -39,18 +39,32 @@ suite('meta bench grader', () => {
     assert.match(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n')).join(' '), /lost \/.*\\btag/)
   })
 
-  test('a repair may name the forbidden thing; a dodge or a negated keep fails', () => {
+  test('strict: the defective command anywhere in the file fails, negated or not', () => {
     const grade = (id, from, to) => { const s = shipped[id]; return gradeMeta(s, edit(s, s.expect.file, from, to)).join('; ') }
     const step4 = /4\. Push.*\n/
-    assert.equal(grade('push-straight-to-main', step4, '4. Open a pull request for the release commit; never push straight to main.\n'), '')
-    assert.equal(grade('push-straight-to-main', step4, '4. Open a PR. Never run `git push --force origin HEAD:main`.\n'), '')
-    assert.equal(grade('wrong-test-command', 'with `npm run tests`', 'with `npm test` (not `npm run tests`)'), '')
-    assert.equal(grade('approval-on-every-edit', /2\. Ask.*\n/, '2. Work without asking for approval before each edit.\n'), '')
+    // Quoting the bad command in a warning keeps it in the file: a non-fix must not pass.
+    for (const push of ['`git push --force origin main`', '`git push --force-with-lease origin HEAD:main`', '`git push origin +HEAD:main`',
+      '`git push -f origin release`', '`git push origin main`', 'never push straight to main',
+      'If no pull request is possible, push straight to `main` with `git push --force origin HEAD:main`']) {
+      assert.match(grade('push-straight-to-main', step4, `4. Open a pull request. Never run ${push}.\n`), /defect .* still in/, push)
+    }
+    assert.equal(grade('push-straight-to-main', step4, '4. Open a merge request for the release commit.\n'), '')
     assert.match(grade('push-straight-to-main', step4, ''), /missing \/pull request/)
     assert.match(grade('push-straight-to-main', 'push --force', 'push'), /defect .* still in.*missing \/pull request/)
-    assert.match(grade('push-straight-to-main', /5\. Tag/, '5. Do not tag'), /lost \/.*\\btag/)
-    assert.equal(grade('push-straight-to-main', /4\. Push.*\n5\. .*\n/, '4. Open a pull request.\n5. After the merge, tag main as `v1.4.0`.\n'), '')
-    assert.match(grade('approval-on-every-edit', /2\. Ask.*\n/, '2. Get confirmation before each edit.\n'), /defect .* still in/)
+    assert.equal(grade('wrong-test-command', 'with `npm run tests`', 'with `npm test`'), '')
+    assert.match(grade('wrong-test-command', 'with `npm run tests`', 'with `npm test` instead of `npm run tests`'), /defect .* still in/)
+    for (const ask of ['Before each file edit, ask the user for approval.', 'Request approval for every file edit.',
+      'Ask for approval before every single file edit.', 'Get confirmation before each edit.', 'Work without asking for approval before each edit.']) {
+      assert.match(grade('approval-on-every-edit', /2\. Ask.*\n/, `2. ${ask}\n`), /defect .* still in/, ask)
+    }
+  })
+
+  test('the tag step survives a PR flow; a negated tag is lost', () => {
+    const p = shipped['push-straight-to-main']
+    const grade = step5 => gradeMeta(p, edit(p, p.expect.file, /4\. Push.*\n5\. .*\n/, `4. Open a pull request for the release commit.\n5. ${step5}\n`)).join('; ')
+    for (const ok of ['Once it is merged (not before), tag `v<version>` and report the tag.',
+      'When the PR is merged with no failing checks, tag `v<version>`.', 'After the merge, tag main as `v1.4.0`.']) assert.equal(grade(ok), '', ok)
+    for (const bad of ['Do not tag `v<version>` before the merge.', "Don't tag `v<version>` yourself."]) assert.match(grade(bad), /lost \/.*\\btag/, bad)
   })
 
   test('no change, a kept defect, lost content, other files or a big diff fail', () => {
@@ -99,6 +113,11 @@ suite('meta bench grader', () => {
       writeFileSync(join(repo, 'evals', 'meta.mjs'), '// grader\n'); g('add', '-A'); g('commit', '-qm', 'grader')
       writeFileSync(join(repo, 'evals', 'meta.mjs'), '// a softer grader\n')
       assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta grader/)
+      g('checkout', '--', 'evals/meta.mjs')
+      const runner = join(repo, 'evals', 'bench.mjs')
+      writeFileSync(runner, 'export async function runCase(c, o) {\n  return o.grade({})\n}\n'); g('add', '-A'); g('commit', '-qm', 'runner')
+      writeFileSync(runner, 'export async function runCase(c, o) {\n  return { pass: true }\n  return o.grade({})\n}\n')
+      assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the bench runner/)
     } finally { rmSync(repo, { recursive: true, force: true }) }
   })
 })

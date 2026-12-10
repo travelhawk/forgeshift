@@ -15,6 +15,7 @@ import { ROOT, changedSince, git, runCase, snapshotWorkingTree } from './bench.m
 
 export const META_DIR = 'evals/bench/meta'
 const META_SCRIPT = 'evals/meta.mjs'
+const BENCH_RUNNER = 'evals/bench.mjs' // runCase grades every meta run
 // Never in the agent's copy of the harness: the scenarios, the grader and its sample repairs.
 const HIDDEN = ['evals', 'tests/meta.test.mjs']
 // The size budget: a repair removes a defect, it does not grow the harness.
@@ -100,12 +101,12 @@ function readTree(dir, base = dir, out = {}) {
   return out
 }
 
-// Scenarios come from the base ref; they and the grader must be unchanged vs it and the main merge-base.
+// Scenarios come from the base ref; they, the grader and its runner must be unchanged vs it and the main merge-base.
 export function loadScenarios(root, base) {
   const refs = [base]
   for (const r of ['origin/main', 'main']) { try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ } }
   for (const ref of refs) {
-    for (const [path, what] of [[META_DIR, 'the meta holdout'], [META_SCRIPT, 'the meta grader']]) {
+    for (const [path, what] of [[META_DIR, 'the meta holdout'], [META_SCRIPT, 'the meta grader'], [BENCH_RUNNER, 'the bench runner']]) {
       try { git(root, 'cat-file', '-e', `${ref}:${path}`) } catch { continue } // nothing to protect there yet
       if (changedSince(root, ref, path).length) throw new Error(`candidate modifies ${what} (${path}) vs ${ref.slice(0, 10)}`)
     }
