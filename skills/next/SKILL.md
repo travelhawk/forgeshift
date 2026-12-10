@@ -8,7 +8,7 @@ disable-model-invocation: true
 # /forge:next — Ideas → tiered features → forge builds them
 
 Turn *new* ideas into the next slice of an existing product and build it: **one command**,
-asking only where a decision is open (§3). To build only the existing unchecked backlog, use
+asking only where a decision is open (§3). To build only the existing open backlog, use
 `/forge:build`.
 
 The build half of this command IS `/forge:build`. Resolve
@@ -17,8 +17,8 @@ and read `$FORGE_HOME/skills/build/SKILL.md` now: its sections are referenced be
 
 ## 0. Anchor
 
-- Establish the target product (ambiguous → ask). It must have `docs/SPEC.md` and
-  `PROGRESS.md` or, in the issue phase, issues labelled `forge`. Without them, stop and redirect: a new product is `/forge:kickoff`, existing
+- Establish the target product (ambiguous → ask). It must have `docs/SPEC.md` with F#-rows.
+  Without it, stop and redirect: a new product is `/forge:kickoff`, existing
   code without a spec is `/forge:adopt`.
 - Then `/forge:build`'s **Anchor** (including the integration branch `forge/<slug>`): clean tree, green or recorded-red baseline, baseline SHA,
   remote and `gh auth` status.
@@ -26,7 +26,7 @@ and read `$FORGE_HOME/skills/build/SKILL.md` now: its sections are referenced be
 ## 1. Intake (clarify — don't just accept)
 
 - Ideas come from `$ARGUMENTS`; empty → ask what to build next.
-- **Read the product first**: `docs/SPEC.md`, `PROGRESS.md`, `docs/adr/`.
+- **Read the product first**: `docs/SPEC.md`, `docs/adr/`.
 - If `$FORGE_HOME/references/INDEX.md` exists, read the single reference that matches this
   product type and fold its checklist into the new features. No match → skip.
 - Ask only about what the ideas leave open (batched, each question with a default):
@@ -66,13 +66,12 @@ writing the spec, the whole build and the finish. The build does **not** ask aga
 
 ## 4. Land the spec (before building)
 
-- Append the features to `docs/SPEC.md` and add matching F#-rows to `PROGRESS.md`, each with
-  its tier marker and justification, unchecked. Point "Next session should" at this version.
-  Issue phase: no `PROGRESS.md`, and **no issues for the slice being built now** — they would
-  be temporary steps; the slice lives in the spec rows and `.agents/forge/run.json`, and the
-  delivery PR body carries the evidence. Issues are for work that outlives the run, so
-  only the ideas moved to a later version become issues (`gh issue create --label forge`,
-  body = done-criteria + tier line, same shape `retire-progress.mjs` writes).
+- Append the features to `docs/SPEC.md` as F#-rows, each with its tier and justification.
+  **No issues for the slice being built now** — they would be temporary steps; the slice lives
+  in the spec rows and `.agents/forge/run.json`, and the delivery PR body carries the
+  evidence. Ideas moved to a later version go into a later-version spec section; in team mode
+  only the ideas moved to a later version become issues
+  (`node "$FORGE_HOME/scripts/forge-features.mjs" --issues <F#,...>`).
 - Write `.agents/forge/run.json` (`command: "/next"`, baseline SHA, integration mode and branch, the wave plan
   with every feature `pending`) so `/forge:status resume` can recover a stopped run.
 - Commit: `docs: plan V<n> — <theme> (<N> features)`.

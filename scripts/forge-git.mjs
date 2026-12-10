@@ -47,6 +47,35 @@ function git(cwd, args, { allowFail = false } = {}) {
 
 const escapeRe = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+// `git revert` writes "This reverts commit <sha>." into the body of the revert commit;
+// with revert.reference / --reference the sha is abbreviated, so match it as a prefix.
+// Returns sha -> in effect? A commit is in effect unless a revert of it is in effect:
+// commit -> revert -> revert of the revert reads in effect, out, in effect again.
+export function revertTracker(commits) {
+  const reverts = []
+  for (const c of commits) {
+    for (const m of c.body.matchAll(/This reverts commit ([0-9a-f]{7,64})\b/g)) reverts.push({ ref: m[1], by: c.sha })
+  }
+  // Index by the 7-char prefix every ref has, so a long history stays linear.
+  const byPrefix = new Map()
+  for (const c of commits) byPrefix.set(c.sha.slice(0, 7), [...(byPrefix.get(c.sha.slice(0, 7)) || []), c.sha])
+  const revertersOf = new Map()
+  for (const r of reverts) {
+    for (const sha of byPrefix.get(r.ref.slice(0, 7)) || []) {
+      if (sha.startsWith(r.ref)) revertersOf.set(sha, [...(revertersOf.get(sha) || []), r.by])
+    }
+  }
+  const memo = new Map()
+  const inEffect = sha => {
+    if (!memo.has(sha)) {
+      memo.set(sha, true) // a cycle cannot occur in a DAG; guards against odd bodies
+      memo.set(sha, !(revertersOf.get(sha) || []).some(inEffect))
+    }
+    return memo.get(sha)
+  }
+  return inEffect
+}
+
 // Is a merge of <branch> currently in effect on HEAD?
 export function mergeState(cwd, branch, baseline) {
   const range = baseline ? [`${baseline}..HEAD`] : ['HEAD']
@@ -68,27 +97,7 @@ export function mergeState(cwd, branch, baseline) {
     (subjectRe.test(c.subject) || ownLine.has(c.parents[1])))
   if (merges.length === 0) return { state: 'absent', merges: [] }
 
-  // `git revert` writes "This reverts commit <sha>." into the body of the revert commit;
-  // with revert.reference / --reference the sha is abbreviated, so match it as a prefix.
-  const reverts = []
-  for (const c of commits) {
-    for (const m of c.body.matchAll(/This reverts commit ([0-9a-f]{7,64})\b/g)) reverts.push({ ref: m[1], by: c.sha })
-  }
-  const revertersOf = new Map()
-  for (const c of commits) {
-    const by = reverts.filter(r => c.sha.startsWith(r.ref)).map(r => r.by)
-    if (by.length) revertersOf.set(c.sha, by)
-  }
-  // A commit is in effect unless a revert of it is in effect: merge -> revert -> revert
-  // of the revert reads in effect, failed, in effect again.
-  const memo = new Map()
-  const inEffect = sha => {
-    if (!memo.has(sha)) {
-      memo.set(sha, true) // a cycle cannot occur in a DAG; guards against odd bodies
-      memo.set(sha, !(revertersOf.get(sha) || []).some(inEffect))
-    }
-    return memo.get(sha)
-  }
+  const inEffect = revertTracker(commits)
   // Every merge must be in effect. A plain re-merge after a revert brings only the new
   // commits; the code the revert took out stays out, so the feature is still failed.
   const state = merges.every(m => inEffect(m.sha)) ? 'integrated' : 'reverted'

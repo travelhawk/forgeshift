@@ -33,7 +33,7 @@ robustness sweep yourself:
 Present findings by severity with the attack path in one sentence each. Proposal per
 finding: fix now / accept risk (recorded) / needs design change (→ ADR). Criticals are
 fix-now unless the user explicitly overrides — record that override in writing in
-PROGRESS.md.
+the PR body.
 
 ## 3. Fix
 
@@ -45,8 +45,8 @@ fixes get review without exception.
 ## 4. Close
 
 Report: findings fixed (with the test that now guards each), risks accepted (by whom),
-second-look items and their resolution. Add a "hardened <date>, scope" line to
-PROGRESS.md. Recommend re-running /forge:harden after the next auth/payment/data-model change
+second-look items and their resolution, with a "hardened <date>, scope" line in the PR
+body. Recommend re-running /forge:harden after the next auth/payment/data-model change
 — not on a timer.
 
 **Next →** `/forge:ship` when hardening was the pre-exposure gate and findings are resolved;

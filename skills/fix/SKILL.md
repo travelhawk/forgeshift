@@ -51,7 +51,7 @@ it rides the next regular release; note it in CHANGELOG under Unreleased.
 
 ## 7. Close
 
-PROGRESS.md session log: symptom → root cause → the test that now guards it. If the
+The PR body records: symptom → root cause → the test that now guards it. If the
 same class of bug happened before, say so — twice is a pattern worth an ADR or a
 `forge-quench` memory note.
 

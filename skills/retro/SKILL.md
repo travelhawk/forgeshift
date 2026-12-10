@@ -41,7 +41,7 @@ Sweep in this order and stop when each candidate has a locator:
 
 1. **The user's observation** — highest signal, but ask for the artifact, not the opinion.
 2. **This session's tool results** — failing commands, agent reports, per-agent `duration_ms`.
-3. **`.agents/forge/run.json` stage marks and `PROGRESS.md` session logs** — repeated manual steps,
+3. **`.agents/forge/run.json` stage marks and PR bodies** — repeated manual steps,
    escalations, reverted work.
 4. **Harness `git log` since the last retro** — mid-build hot-fixes mark where the design was
    wrong; a revert is the strongest evidence there is.
@@ -51,7 +51,7 @@ Evidence is something a third party can re-open on their own:
 
 - the exact error string **plus** the command that produced it,
 - a commit SHA (hot-fix, revert, manual repair),
-- a dated `PROGRESS.md` or session-log line,
+- a PR body or commit line,
 - a measured number — `duration_ms`, stage wall-clock, suite runtime,
 - a quote of the harness instruction that misfired.
 

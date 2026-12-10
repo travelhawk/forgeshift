@@ -1,14 +1,17 @@
 ---
 name: build
 description: Build the whole feature backlog hands-off - plan, build in waves where parallel, integrate verified work locally, finish with an automatic deep-review (confirmed critical/high findings auto-fixed), then deliver as one PR (split only where reviewability needs it) for a human merge. Asks only where a decision is open. Use after /forge:kickoff or /forge:adopt when many features should be built without per-feature supervision.
-argument-hint: "[F#-list / range / feature descriptions - empty = all unchecked features]"
+argument-hint: "[F#-list / range / feature descriptions - empty = all open features]"
 disable-model-invocation: true
 ---
 
 # /forge:build — the whole backlog, from plan to a delivered PR
 
-Build "$ARGUMENTS" (empty → every unchecked feature in PROGRESS.md, or in the issue phase every
-open issue labelled `forge`, tier from its body). You own the outcome: plan, build, verify,
+Build "$ARGUMENTS" (empty → the open features of the earliest spec version section that has
+any, as `node "$FORGE_HOME/scripts/forge-features.mjs"` lists them; later sections are not
+backlog yet. Team mode: every open issue labelled `forge`, tier from its body. A `LEGACY:` line
+→ `/forge:status` migrates first). Every feature keeps its spec ID: commit subjects, pipeline
+entries and PR titles carry it, in every lane. You own the outcome: plan, build, verify,
 deliver. The user is asked only where a decision is open (§2); after that no questions, no
 per-feature check-ins. Failures are collected and reported at the end. The user can always
 interrupt. Vocabulary and the PR-boundary rule: `$FORGE_HOME/docs/LIFECYCLE.md`.
@@ -26,8 +29,9 @@ an independent check, real parallelism, or keeping your own context clear.
   file as `scriptPath`; any other host: `node "$FORGE_HOME/bin/forge-run.mjs" <name>
   --args-file <json>`. Always pass the product as their `dir` arg — workflows do not follow
   the shell `cd`.
-- Baseline or stop: clean tree, suite green — or the pre-existing red **recorded in
-  PROGRESS.md**. That red is then the baseline every later check compares against, and it
+- Baseline or stop: clean tree, suite green — or a pre-existing red the user accepted,
+  **recorded in run.json** and as one `Known red: <tests> (accepted <date>)` line under the
+  product `AGENTS.md` Gotchas, so the next run finds it. That red is then the baseline every later check compares against, and it
   travels to verifiers as `known_failures`.
 - Record HEAD as the run's baseline SHA. With a remote, `gh auth status` must pass; delivery
   needs it. Read the product's `AGENTS.md`, `CONTRIBUTING.md` and `.github/`: their branch and
@@ -53,7 +57,7 @@ an independent check, real parallelism, or keeping your own context clear.
 
 **Size the run first.** A **small run** — about 6 features or fewer, on code you can hold in
 your context — has no waves: you build the features yourself, one after another, each on
-its own branch from the last merged state. No worktrees, no parallel merges, no per-feature
+its own branch from the last merged state, each commit subject `feat(F#): ...`. No worktrees, no parallel merges, no per-feature
 checks: the T1 check moves into the finish review, with the T1 paths as its priority. A
 small run needs no top model: say at the start that a Sonnet session is enough, and that you
 raise it only if a feature fails twice. Everything below is for larger runs.
@@ -67,7 +71,7 @@ reading the backlog and code would flood your context.
   `package.json` and components several features mount are where parallel waves collide. The
   first feature freezes them — complete, with final prop signatures — so later features only
   add their own files.
-- Carry each feature's tier from PROGRESS.md (untagged → classify per
+- Carry each feature's tier from `docs/SPEC.md` (untagged → classify per
   `$FORGE_HOME/docs/RISK-TIERS.md`, ties up). Tier sets validation depth, never wave membership.
 - **Fewer, fatter waves.** A slice with no parallelism is a normal outcome: new work on a
   mature product converges on existing files. Then say "built in order" and skip the wave
@@ -151,7 +155,7 @@ How to run it:
   (`bash "$FORGE_HOME/scripts/forge-worktree.sh" new-build <n> "<product dir>"`).
 - **Waves of 3+ independent entries**: the `feature-pipeline` workflow does exactly the
   contract above in parallel and keeps your context clean. Fire it with
-  `{dir, forge_home: "$FORGE_HOME", features: [{feature, tier, done_criteria}], context, known_failures}`.
+  `{dir, forge_home: "$FORGE_HOME", features: [{id, feature, tier, done_criteria}], context, known_failures}`.
   Mirror the same object into `feature-pipeline.input.json` in the product root before
   invoking (args fallback), delete it after. A workflow-level error is a stop condition.
   Its `review_priority` (feature → named surfaces) becomes each feature's `surfaces`.
@@ -180,12 +184,14 @@ user's explicit go.
    a finding to prune, not a stop.
 5. NEW failures versus the baseline: **re-run only those failing tests once**. Reproduces →
    real regression: find the feature merge that caused it, revert that merge on the
-   integration branch, mark the feature `failed` in run.json and PROGRESS.md with the revert
+   integration branch (`git revert --no-commit -m 1 <merge>`, then commit with subject
+   `revert(F2): <reason>` and git's `This reverts commit <merge>.` line in the body: a squash
+   keeps the subject), mark the feature `failed` in run.json with the revert
    SHA, stop the run and report. Bringing it back needs `git revert <revert-sha>` first; a
    plain re-merge of the branch silently keeps the old code out. Clears → log it as flaky (name + passed on
    retry) and continue.
-6. Tick PROGRESS.md per integrated feature with its evidence (issue phase: collect the
-   evidence for the delivery PR body, which carries `Closes #<issue>`); update
+6. Collect each integrated feature's evidence for the delivery PR body (team mode:
+   `Closes #<issue>`); update
    `.agents/forge/run.json`, with each feature's named `surfaces`.
 
 Per FAILED feature: record branch + issues, continue the wave. A failure blocks only its
@@ -239,6 +245,8 @@ on the current branch.
    integration branch (parts with a build dependency stay together). Several PRs open in one
    batch: `bash "$FORGE_HOME/scripts/forge-pr.sh" open-all <manifest>`; one PR:
    `forge-pr.sh open`. Each targets the repo's main branch, never another feature's branch.
+   Title: `feat(F1,F3): <what the user gets>`, every delivered ID comma-separated: GitHub's
+   default squash keeps the title and commit subjects, not the PR body.
 2. PR text from the repo's `.github/pull_request_template.md` if it has one, else from its
    `AGENTS.md`, else: what the user gets, evidence (the pasted merge-gate and review results),
    deviations, risks. Per-feature `pr_body` data from the pipeline is raw material for it,

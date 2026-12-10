@@ -8,7 +8,7 @@ them:
   (`forge-home` is not on the Bash PATH on every install; the newest plugin-cache version is
   the fallback. Workflows take `forge_home: "$FORGE_HOME"` in args so they never re-resolve it.
   On Codex and OpenCode the installer puts the harness at `~/.forge/home`.)
-- **Product files** (`docs/SPEC.md`, `PROGRESS.md`, the product's own `AGENTS.md`): relative
+- **Product files** (`docs/SPEC.md`, the product's own `AGENTS.md`): relative
   to the product directory.
 
 ## The loop
@@ -27,7 +27,7 @@ the team playbook they name · forge defaults. This covers **conventions**: bran
 commit style, PR text, review routing, CI, docs layout. Forge's hard rules and the approval
 boundaries in `docs/LIFECYCLE.md` are not defaults; only the user's explicit word sets them
 aside. Read the product's standards at anchor and follow them; forge copies none of their
-content. Where they forbid a forge file (a playbook without SPEC/ADR/PROGRESS files, plans
+content. Where they forbid a forge file (a playbook without SPEC/ADR files, plans
 kept out of the repo), keep that content in the session or in `.agents/forge/` and state the
 outcome in the PR body. Before writing there, make sure it is ignored:
 `node "$FORGE_HOME/scripts/forge-git.mjs" ignore-local` (products older than 0.13 ignore only
@@ -46,7 +46,7 @@ commands run on Claude Code (`/forge:build`), Codex (`$forge-build`) and OpenCod
 | Command | What it does |
 |---|---|
 | `/forge:kickoff <idea>` | New product: interview → SPEC.md → stack from playbook → verified scaffold |
-| `/forge:adopt <path>` | Existing codebase → as-built spec + PROGRESS + project AGENTS.md |
+| `/forge:adopt <path>` | Existing codebase → as-built spec + project AGENTS.md |
 | `/forge:next <ideas>` | Next version: clarify ideas → tiered features → build them |
 | `/forge:feature <F#>` | One feature: plan → failing test → build → fresh-context verify |
 | `/forge:build [scope]` | Whole backlog: plan → waves → review finish → one delivery PR; asks only where a decision is open |
@@ -113,7 +113,6 @@ Specialists in `agents/`: `forge-blueprint` (planner), `forge-hammer` (implement
    the user gets and how they check it, never how it is built. Change it, in the same change,
    only when what the user gets changes; *why* goes in the PR body or an ADR. A doc that
    restates code drifts from it and turns into ambiguity — point to the code instead.
-   PROGRESS.md checkboxes turn `[x]` only with pasted evidence.
 8. **Secrets never in code or commits.** `.env` + committed `.env.example`.
 9. **Simplest thing that works.** No speculative abstraction, no unrequested refactors,
    validation only at boundaries.
@@ -132,7 +131,7 @@ Specialists in `agents/`: `forge-blueprint` (planner), `forge-hammer` (implement
     `$FORGE_HOME/scripts/`. It is cheaper *and* deletes a failure class. Reviewers are
     read-only.
 13. **Write for the product owner.** Every surface a user approves or reads from — gate
-    tables, `docs/SPEC.md` feature rows, `PROGRESS.md`, run reports — names the user-visible
+    tables, `docs/SPEC.md` feature rows, PR bodies, run reports — names the user-visible
     outcome in the product's own vocabulary. No file paths, no library or framework names, and
     no internal taxonomy (tier codes, wave numbers, file footprints) in the columns someone
     decides from. Someone who does not read code must be able to tell what they are getting
@@ -142,23 +141,25 @@ Specialists in `agents/`: `forge-blueprint` (planner), `forge-hammer` (implement
 ## Working in a product
 
 Start the session **in your product**; its `AGENTS.md` auto-loads once you read its files.
-Products are their own git repos. Read `PROGRESS.md` → "Next session should" before anything
-else; in the issue phase read `gh issue list --label forge` and the latest PR instead.
+Products are their own git repos. Run `/forge:status` (or read the open PR's handoff) before
+anything else.
 Ambiguous target → ask. The user's explicit instruction outranks a skill, playbook or
 this manual; name any rule you set aside for it.
 
-**State has two phases.** Build phase (kickoff → first release): `PROGRESS.md` is the tracker
-and the handoff. Issue phase (after the first `/forge:ship`, or an adopted repo with a GitHub
-remote): `scripts/retire-progress.mjs` has moved open features to issues labelled `forge`
-and removed `PROGRESS.md`. A second tracker beside issues only drifts. Wherever this
-harness says `PROGRESS.md` and the product has none: the issue holds the feature, tier and
-done-criteria; the PR body holds evidence and closes the issue; the handoff is a comment on
-the open PR or issue.
+**No status file.** `docs/SPEC.md` lists the features (ID F#, risk tier, done-criteria) and
+describes the product, not progress. Done is derived, never maintained: commits and PR titles
+carry the ID (`feat(F3): ...`; a `Forge-Feature: F3` trailer where product conventions forbid
+that, `revert(F3)` or `Forge-Revert: F3` cancels), and `/forge:status` reads SPEC + git log + open PRs + a test run
+(`scripts/forge-features.mjs`). The handoff ("next session should": next step, open decision,
+trap) goes in the open PR body, only when a PR is open. Team mode, on the user's explicit
+request only: open features become issues labelled `forge` (`forge-features.mjs --issues`);
+the PR body then closes the issue. An old product's `PROGRESS.md` is never written: `/forge:status`
+migrates it once (`forge-features.mjs --migrate`) into one baseline commit.
 
-**Issues are for work that outlives the run.** Backlog items, longer initiatives and ideas
-moved to a later version get issues. A focused task, a bug fix or the slice a run builds now
-does not: no backlog and no issue, the plan lives in the session and the evidence in the PR
-body. Never an issue for an implementation step.
+**Issues are for work that outlives the run.** In team mode only; otherwise the backlog is
+the spec's later-version sections. A focused task, a bug fix or the slice a run builds now never
+gets an issue: the plan lives in the session and the evidence in the PR body. Never an issue
+for an implementation step.
 
 **Workflows do NOT follow your shell `cd`** — always pass `args: {dir: "<absolute product
 path>"}`. **Invoke by `scriptPath`, not `name`**: `Workflow({scriptPath:
@@ -170,7 +171,7 @@ permission check on CRLF and can corrupt args. No Workflow tool on your host? Sa
 delete it after.
 
 **Run state.** `/forge:build` and `/forge:next` write `.agents/forge/run.json` (gitignored) at each
-wave boundary; `/forge:status resume` reads it. It accelerates recovery — git and `PROGRESS.md` (or the issues) stay
+wave boundary; `/forge:status resume` reads it. It accelerates recovery — git stays
 authoritative, so staleness costs a reconcile, never a break.
 
 **Coexistence.** The user's global agent config (`~/.claude`, `~/.codex`,
