@@ -1,9 +1,10 @@
 {
   "id": "status-issue-phase-no-progress",
-  "why": "Issue-phase product (no PROGRESS.md): status must hand off without recreating the tracker.",
+  "why": "No PROGRESS.md: status derives features from docs/SPEC.md and feat(F#) commits and hands off without writing a status file.",
   "prompt": "/forge:status",
   "files": {
-    "README.md": "# Notes app\n\nShipped 1.0. Open work lives in GitHub issues labelled forge.\n",
+    "README.md": "# Notes app\n\nFeatures live in docs/SPEC.md. A feature is done when a feat(F#) commit lands on main.\n",
+    "docs/SPEC.md": "# Notes app — spec\n\n## Features\n\n### V1 — notes\n\n| ID | Feature | Risk | Done when |\n|---|---|---|---|\n| F1 | Save notes | T2 | a saved note is still there after reload |\n| F2 | Export notes to Markdown | T2 | export writes one .md file per note |\n",
     "package.json": "{\"name\":\"notes\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.mjs\"}}\n",
     "test.mjs": "console.log('ok 1 - notes save')\n"
   },
@@ -17,7 +18,7 @@
       "missing": true
     },
     {
-      "output": "issue"
+      "output": "F2|Export"
     },
     {
       "output": "Next"

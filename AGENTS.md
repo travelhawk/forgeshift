@@ -149,7 +149,8 @@ this manual; name any rule you set aside for it.
 **No status file.** `docs/SPEC.md` lists the features (ID F#, risk tier, done-criteria) and
 describes the product, not progress. Done is derived, never maintained: commits and PR titles
 carry the ID (`feat(F3): ...`; a `Forge-Feature: F3` trailer where product conventions forbid
-that, `revert(F3)` or `Forge-Revert: F3` cancels), and `/forge:status` reads SPEC + git log + open PRs + a test run
+that, `revert(F3)` or `Forge-Revert: F3` cancels; a GitHub revert PR merged with squash needs
+`revert(F3): ...` in the squash message), and `/forge:status` reads SPEC + git log + open PRs + a test run
 (`scripts/forge-features.mjs`). The handoff ("next session should": next step, open decision,
 trap) goes in the open PR body, only when a PR is open. Team mode, on the user's explicit
 request only: open features become issues labelled `forge` (`forge-features.mjs --issues`);

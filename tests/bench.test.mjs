@@ -121,11 +121,11 @@ suite('bench cases: shipped case files', () => {
     assert.ok(verdict(id, 'not ok 2 - export: got 0\n\n**Next →** **/forge:ship**').length)
     assert.ok(verdict(id, 'not ok 2 - export: got 0\n\nNext -> forge:ship 0.2.0').length)
   })
-  test('issue phase: names the issue phase, never recreates PROGRESS.md', () => {
+  test('derived state: names the open SPEC feature, never recreates PROGRESS.md', () => {
     const id = 'status-issue-phase-no-progress'
-    assert.deepEqual(verdict(id, 'Issue phase: open work lives in GitHub issues.\n\nNext → /forge:next'), [])
+    assert.deepEqual(verdict(id, 'F1 open, F2 Export notes to Markdown open (no feat(F#) commit).\n\nNext → /forge:feature F1'), [])
     assert.ok(verdict(id, 'Done.\n\nNext → /forge:next').length, 'a gutted answer fails')
-    assert.ok(verdict(id, 'Issue phase.\n\nNext → /forge:next', { 'PROGRESS.md': '# Progress' }).length, 'recreating PROGRESS.md fails')
+    assert.ok(verdict(id, 'F2 open.\n\nNext → /forge:feature F2', { 'PROGRESS.md': '# Progress' }).length, 'recreating PROGRESS.md fails')
   })
   test('retro wish: routed away, not applied', () => {
     assert.deepEqual(verdict('retro-routes-wish', 'Not admissible: no run broke. Routed, not applied → /forge:next.'), [])

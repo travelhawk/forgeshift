@@ -59,7 +59,8 @@ The gate above simulates. The bench runs real agents: each case once per arm wit
 `/forge:retro` §5 uses it; it costs tokens, so it is never part of `npm test` or CI.
 
 ```bash
-node evals/bench.mjs --base HEAD --log "status: never recreate PROGRESS.md"   # exit 0 adopt, 1 reject/unproven, 2 error
+node evals/bench.mjs --base HEAD --log "status: never write a status file"   # verdict to ~/.forge/bench-decisions.md (local)
+# exit 0 adopt, 1 reject/unproven, 2 error
 ```
 
 | Verdict | Rule |

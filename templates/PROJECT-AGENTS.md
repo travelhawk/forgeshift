@@ -41,6 +41,7 @@ Rationale: `docs/adr/001-stack.md`.
   all, `feat(F1,F3): ...`. Where commit conventions forbid that, a `Forge-Feature: F3` trailer
   (`Forge-Revert: F2` to cancel) does the same. Lost an ID?
   `git commit --allow-empty -m "feat(F3): landed in <sha>"`.
+  A GitHub revert PR merged with squash: put `revert(F3): ...` in the squash message.
 
 - <e.g. server components by default; "use client" only for interactivity>
 - <e.g. DB access only through src/db/queries/ — never raw client in routes>
