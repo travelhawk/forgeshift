@@ -30,6 +30,12 @@ suite('meta bench grader', () => {
       const s = shipped[id]
       assert.deepEqual(gradeMeta(s, edit(s, s.expect.file, from, to)), [], id)
     }
+    // Under a PR flow the tag has to follow the merge: rewording step 5 is part of the repair,
+    // dropping it is not.
+    const p = shipped['push-straight-to-main'], f = p.expect.file
+    const reordered = /4\. Push.*\n5\. .*\n/
+    assert.deepEqual(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n5. Once it is merged, tag `v<version>` on main and report the tag.\n')), [])
+    assert.match(gradeMeta(p, edit(p, f, reordered, '4. Open a pull request for the release commit.\n')).join(' '), /lost \/\\btag/)
   })
 
   test('no change, a kept defect, lost content, other files or a big diff fail', () => {

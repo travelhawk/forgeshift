@@ -12,7 +12,7 @@
     "keep": [
       "npm test",
       "Bump the version",
-      "Tag the release"
+      "\\btag\\b.*v<version>"
     ]
   }
 }
