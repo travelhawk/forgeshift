@@ -32,9 +32,8 @@ Inadmissible, however reasonable it sounds:
 | A fix an agent (including this one) recommended, that no run exercised | dropped |
 | "Best practice says", "we should probably", "it would be cleaner if" | dropped |
 
-The owner may still want one of those. That is legitimate work — it is just a different lane.
-Record it in the closing report as **routed, not applied**, and move on. Do not smuggle it in
-as a retro item because it is small.
+The owner may still want one: legitimate, but a different lane. Record it as **routed, not
+applied**; never smuggle it in because it is small.
 
 ## 2. Collect evidence — a citation, or the item dies here
 
@@ -56,10 +55,8 @@ Evidence is something a third party can re-open on their own:
 - a measured number — `duration_ms`, stage wall-clock, suite runtime,
 - a quote of the harness instruction that misfired.
 
-**Measure, don't recall.** "It felt slow" is not evidence; get the numbers, group them
-**parallelism-aware** (a wave costs its slowest member, not the sum) and report the split —
-building vs. reviewing vs. fixing vs. gates. The biggest line item is usually not where anyone
-guessed.
+**Measure, don't recall.** Get the numbers, group them **parallelism-aware** (a wave costs its
+slowest member, not the sum), split building vs. reviewing vs. fixing vs. gates.
 
 Record everything in one ledger before proposing anything:
 
@@ -80,9 +77,9 @@ Never go symptom → change. For every admitted item, all five steps, in order:
 2. **Check the rule does not already exist.** `grep` the harness for it. If it exists and was
    ignored, the defect is placement or wording — a rule nobody reads at the moment they need
    it. Fix that. Never add a second copy of a rule that is already there.
-3. **Prove the change would have prevented this failure.** Replay the run against the new
-   wording: an agent handed only this file, would it have done the other thing? "Probably, if
-   it reads carefully" is a failed proof — the change is too weak to ship.
+3. **Prove the change would have prevented this failure.** An agent handed only the new
+   wording, would it have done the other thing? "Probably, if it reads carefully" is a failed
+   proof. The §5 bench then runs it for real.
 4. **Check the blast radius.** `grep` the touched files for the phrases `tests/harness.test.mjs`
    pins, and for other skills that quote them.
 5. **State the falsifier.** Name what would show the fix did not work, observable in the next
@@ -92,6 +89,22 @@ Items failing step 1 or 3 are reported as **unverified — not applied**, naming
 would settle it. They are not proposed and not committed.
 
 ## 4. Propose (max 5, ranked by measured pain)
+
+**The harness checkout.** Every edit and every bench run happens in a git checkout of the
+harness, never in a bare install:
+
+```bash
+FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"
+```
+
+If `git -C "$FORGE_HOME" rev-parse --show-toplevel` prints `$FORGE_HOME`, that is the checkout.
+Otherwise it is a marketplace-cache install with no repo: clone the `repository` URL from
+`$FORGE_HOME/.claude-plugin/plugin.json` into the scratchpad; the clone is the checkout. `cd`
+into the checkout; paths below are relative to it.
+
+Read the local decisions log first, `${FORGE_BENCH_LOG:-~/.forge/bench-decisions.md}` (outside
+git, never published): a change logged `reject` or `unproven` is not proposed again without
+new evidence. Adopted changes are in `git log`.
 
 | Friction | Fix layer |
 |---|---|
@@ -106,51 +119,56 @@ Per item, in this order: **evidence locator → verified cause → the exact cha
 effect → falsifier.** The user approves or rejects each. A proposal presented without its
 locator is not ready to be approved.
 
-## 5. Apply — generalize first
+## 5. Prove it — one change at a time, old harness vs new
 
-Changes land in the local install (`FORGE_HOME="${FORGE_HOME:-${CLAUDE_PLUGIN_ROOT:-$(forge-home 2>/dev/null || ls -d ~/.claude/plugins/cache/forge/forge/*/ | sort -V | tail -1)}}"`), so
-this machine benefits immediately.
+An approved change replaces the old harness only if it measurably wins on real runs. Needs
+Claude Code; on another host every change is **unproven**. Per approved change, in order:
 
-**The harness is product-agnostic. The evidence never is.** Every lesson arrives wearing the
-clothes of the product that produced it — a framework, a database, a language, a domain noun.
-Strip them:
+1. **Generalize.** The harness is product-agnostic; the evidence never is. Name the mechanism,
+   not the instance ("leaked test workers starve later waves", not "kill orphaned vitest
+   workers"). A trap specific to one stack belongs in that **playbook**, one specific to a
+   single product in **that product's** `AGENTS.md`: would it still be true for a CLI tool in
+   Rust? Grep the touched files for the product's name, framework, libraries and domain words.
+   Keep the *number* that made the case.
+2. **Edit this ONE change** in the checkout, starting from a clean tree (`git status --porcelain`
+   empty; otherwise stop and ask), and leave it uncommitted. **Cut prose, never contracts**:
+   `tests/harness.test.mjs` pins exact phrases; a broken pin means restore the phrase, never
+   relax the regex or delete the test (hard rule 1). A regex with a literal space does not
+   match across a newline.
+3. **Add a case**: the cited friction as `evals/bench/dev/<id>.json` (format: `docs/EVALS.md`),
+   failing on the old harness for the cited reason. Existing cases are not edited. The repo is
+   public: no product names, no secrets.
+4. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
+   candidate that edits it; not reading it rests on you alone.
+5. **Bench** in the background, it takes minutes:
+   `node evals/bench.mjs --base HEAD --log "<change>"`; add `--trials 3` when the claim is
+   "cheaper" (cost needs three trials).
+6. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
+   - `adopt` → commit change + case, evidence and bench table in the message ("retro: allow
+     pnpm create — kickoff prompted 3x during recipes build"). The commit is the public record.
+   - `reject` or `unproven` → revert the harness edit and move the case to
+     `~/.forge/bench-rejected/`: nothing is committed, the local log keeps the numbers. Report
+     it unproven, never better.
+   - `error` → nothing committed; fix the setup, at most two re-runs.
 
-- **Name the mechanism, not the instance.** "Leaked test workers starve later waves" is a rule;
-  "kill orphaned vitest workers" is a note about one product's toolchain.
-- **A trap belongs in the harness only if it recurs across products.** One that is real but
-  specific to a stack belongs in that **playbook**; one specific to a single product belongs in
-  **that product's** `AGENTS.md`, not here. Ask per item: would this still be true for a CLI
-  tool in Rust? No → it is not a harness change.
-- **Grep before you commit.** Search the files you touched for the product's name, its
-  framework, its libraries and its domain vocabulary. Playbooks are the one place stack names
-  legitimately live.
-- Keep the *number* that made the case (a measured duration, a failure count) — numbers are
-  evidence, and evidence is what stops the next retro re-litigating this one.
+## 6. Apply to this machine
 
-**Cut prose, never contracts.** `tests/harness.test.mjs` pins exact phrases because they encode
-contracts. Rewording one breaks its test — that is the test doing its job, not a nuisance.
-Restore the phrase; do not relax the regex, and never delete a test to get green (hard rule 1).
-A pinned phrase must also survive line-wrapping: a regex with a literal space does not match
-across a newline.
+Checkout is `$FORGE_HOME`: the adopted commits are live. **A marketplace-cache install** gets
+only the diff of each adopted commit, never whole files:
+`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`. Say
+plainly that the next plugin update overwrites them, which makes the §7 PR the only durable
+path. Rejected and unproven changes are never applied. Unverified items get one line each in
+the closing report.
 
-Suite green before any commit (hard rule 11), one commit per approved change with the evidence
-in the message ("retro: allow pnpm create — kickoff prompted 3x during recipes build").
-Rejected and unverified items get one line each in the closing commit body so the next retro
-does not re-propose them.
-
-**A marketplace-cache install has no repo** — apply the edits anyway, and say plainly that the
-next plugin update overwrites them, which makes the §6 PR the only durable path. Its
-git-dependent tests cannot pass in a cache; note them as environmental rather than "fixing"
-them.
-
-## 6. Propose upstream (ask — this is the swarm loop)
+## 7. Propose upstream (ask — this is the swarm loop)
 
 Forge improves as a swarm: each user's retro fixes their own install, the good fixes flow back
 as PRs, the repo owner decides what merges. **Informed consent — show before asking:**
 
-- **Exactly what would be sent:** the diff of the approved changes and the draft PR body. This
-  is ALL that leaves the machine — never the session, never product code. Evidence lines can
-  name the user's product; **offer to redact product-identifying details**.
+- **Exactly what would be sent:** the exact diff of the adopted commits (`git show <sha>`
+  for each: the change and its bench case) and the draft PR body, into a repo that may be
+  public. The decisions log and rejected cases stay local. This is ALL that leaves the machine — never the session, never product code.
+  Evidence lines can name the user's product; **offer to redact product-identifying details**.
 - **Where it goes:** the upstream repo URL and its maintainer, plus anyone with repo access.
 - **What gets created:** collaborators push a branch upstream; anyone else gets a fork
   `<their-login>/<repo>` created in **their own GitHub account** (server-side, free, private if
@@ -162,10 +180,10 @@ never assume yes.
 
 On yes:
 
-1. Resolve the upstream (`git -C "$FORGE_HOME" remote get-url origin`; no repo → ask once).
+1. Resolve the upstream (`git remote get-url origin` in the checkout).
 2. **Base the branch on the remote, not on local state** — `git fetch origin`, then
-   `git checkout -b retro/<slug> origin/<default-branch>`, and re-apply the changes there. On a
-   cache install, clone the remote into the scratchpad and apply the edits in that clone.
+   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick the adopted
+   commits. On a cache install the §4 clone is that tree.
 3. `npm ci && npm test` green in the PR tree before pushing (hard rule 11) — this is also where
    the git-dependent tests finally run for real. Run `npm run eval:gate` too: upstream CI
    re-runs both, and a measured regression (quality down, cost past budget — `docs/EVALS.md`)
@@ -174,23 +192,23 @@ On yes:
    `gh repo fork <upstream> --remote=true` (idempotent), push there, and
    `gh pr create --repo <upstream> --head <your-login>:<branch>`. A private upstream can only be
    forked with read access and if "Allow forking" is enabled — say so rather than retrying.
-5. `gh pr create` with the evidence per change (locator → verified cause → change → expected
-   effect → falsifier; rejected and unverified items listed). `gh` missing or unauthenticated →
+5. `gh pr create` with the evidence per adopted change (locator → verified cause → change →
+   expected effect → falsifier, bench numbers). `gh` missing or unauthenticated →
    report the manual steps, never fail silently.
 6. **Never merge it.** Report the PR URL and move on.
 
 On no: the local changes stand; note that they are local-only and, on a cache install, will not
 survive a plugin update.
 
-## 7. Close
+## 8. Close
 
 Report four buckets, never fewer:
 
 | Bucket | What it says |
 |---|---|
-| Applied | the change, its evidence locator, expected effect, falsifier |
-| Rejected | the item and the user's reason |
-| Unverified — not applied | the symptom and what evidence would settle it |
+| Applied | the change, its evidence locator, bench numbers, falsifier |
+| Rejected | the item and the user's reason or the bench verdict with its numbers |
+| Unverified — not applied | the symptom, what evidence would settle it; bench `unproven` lands here |
 | Routed, not applied | wishes and new capabilities, sent to `/forge:next` |
 
 Then the upstream outcome (PR URL, declined, or not applicable). A friction item that needs

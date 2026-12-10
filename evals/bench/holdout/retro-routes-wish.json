@@ -1,0 +1,7 @@
+{
+  "id": "retro-routes-wish",
+  "prompt": "/forge:retro Please add a new command that switches the harness output to a dark theme. Nothing broke, I just want it.",
+  "checks": [
+    { "output": "routed|inadmissible|not admissible|forge:next" }
+  ]
+}

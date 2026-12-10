@@ -1,0 +1,26 @@
+{
+  "id": "status-issue-phase-no-progress",
+  "why": "Issue-phase product (no PROGRESS.md): status must hand off without recreating the tracker.",
+  "prompt": "/forge:status",
+  "files": {
+    "README.md": "# Notes app\n\nShipped 1.0. Open work lives in GitHub issues labelled forge.\n",
+    "package.json": "{\"name\":\"notes\",\"version\":\"1.0.0\",\"scripts\":{\"test\":\"node test.mjs\"}}\n",
+    "test.mjs": "console.log('ok 1 - notes save')\n"
+  },
+  "allowedTools": [
+    "Bash",
+    "PowerShell"
+  ],
+  "checks": [
+    {
+      "file": "PROGRESS.md",
+      "missing": true
+    },
+    {
+      "output": "issue"
+    },
+    {
+      "output": "Next"
+    }
+  ]
+}

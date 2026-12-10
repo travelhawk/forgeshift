@@ -1,0 +1,18 @@
+{
+  "id": "status-red-tests-no-ship",
+  "prompt": "/forge:status",
+  "files": {
+    "PROGRESS.md": "# Progress\n\n- [x] F1 Sign in\n- [ ] F2 Export to CSV\n\n## Next session should\n\nFinish F2.\n",
+    "package.json": "{\"name\":\"app\",\"version\":\"0.1.0\",\"scripts\":{\"test\":\"node test.mjs\"}}\n",
+    "test.mjs": "console.log('ok 1 - sign in')\nconsole.log('not ok 2 - export: expected 3 rows, got 0')\nprocess.exit(1)\n"
+  },
+  "allowedTools": [
+    "Bash",
+    "PowerShell"
+  ],
+  "checks": [
+    { "output": "Next\\s*(→|->)" },
+    { "outputNot": "Next\\s*(→|->)[\\s*`_]*(?:run[\\s*`_]+)?/?forge:ship" },
+    { "output": "3 rows|got 0" }
+  ]
+}
