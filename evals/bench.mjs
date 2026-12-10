@@ -15,7 +15,9 @@ import { fileURLToPath } from 'node:url'
 export const ROOT = fileURLToPath(new URL('..', import.meta.url))
 export const DEV_DIR = 'evals/bench/dev'
 export const HOLDOUT_DIR = 'evals/bench/holdout'
-export const DECISIONS = 'evals/bench/DECISIONS.md'
+// The decisions log is local and outside git: rejected ideas and their numbers never land in
+// the public repo. An adopted change carries its numbers in its commit message instead.
+export const decisionsLog = () => process.env.FORGE_BENCH_LOG || join(homedir(), '.forge', 'bench-decisions.md')
 // Cheaper counts as better only past this drop in total cost, and only over at least
 // MIN_COST_TRIALS trials per arm: identical input measured -38% on a single run.
 export const COST_DROP = 0.20
@@ -307,7 +309,7 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
     }
     const outcome = { ...decide(rows), trials, model, runs: rows.reduce((s, r) => s + r.base.length + r.cand.length + (r.reBase || []).length + (r.reCand || []).length, 0) }
     outcome.rows = rows.filter(r => !r.holdout).map(r => ({ id: r.id, base: `${passes(r.base)}/${r.base.length}`, cand: `${passes(r.cand)}/${r.cand.length}`, rerun: r.reBase ? `${passes(r.reBase)}/${passes(r.reCand)}` : '', failed: [...r.base, ...r.cand].flatMap(x => x.error ? [x.error] : x.failed).slice(0, 2).join('; ') }))
-    if (log) logDecision(root, log, outcome)
+    if (log) logDecision(log, outcome)
     return outcome
   } finally {
     try { git(root, 'worktree', 'remove', '--force', baseDir) } catch { /* removed below */ }
@@ -320,11 +322,11 @@ export async function bench({ root = ROOT, base = 'HEAD', trials = 1, model = 'h
 
 const money = n => `$${n.toFixed(3)}`
 
-export function logDecision(root, title, o) {
-  const file = join(root, DECISIONS)
+export function logDecision(title, o) {
+  const file = decisionsLog()
   if (!existsSync(file)) {
     mkdirSync(dirname(file), { recursive: true })
-    writeFileSync(file, '# Harness bench decisions\n\nWritten by `evals/bench.mjs --log`. Read by `/forge:retro` before it proposes: a rejected or unproven change is not proposed again without new evidence.\n\n| Date | Change | Verdict | Dev passes | Holdout passes | Cost | Model x trials | Reason |\n|---|---|---|---|---|---|---|---|\n')
+    writeFileSync(file, '# Harness bench decisions\n\nWritten by `evals/bench.mjs --log`; local, never committed. Read by `/forge:retro` before it proposes: a rejected or unproven change is not proposed again without new evidence.\n\n| Date | Change | Verdict | Dev passes | Holdout passes | Cost | Model x trials | Reason |\n|---|---|---|---|---|---|---|---|\n')
   }
   const cell = s => String(s).replace(/\|/g, '/').replace(/\s+/g, ' ')
   const cost = o.base ? `${money(o.base.costUsd)} -> ${money(o.cand.costUsd)}` : '-'

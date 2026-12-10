@@ -770,7 +770,8 @@ suite('retro swarm loop', () => {
   // A change replaces the old harness only after a real A/B run says so (2026-12-07).
   test('retro proves a change on the live bench, logs the verdict, never reads the holdout', () => {
     const src = read('skills', 'retro', 'SKILL.md')
-    assert.match(src, /evals\/bench\/DECISIONS\.md/, 'the decisions log is read before proposing')
+    assert.match(src, /~\/\.forge\/bench-decisions\.md/, 'the local decisions log is read before proposing')
+    assert.doesNotMatch(src, /DECISIONS\.md/, 'no decisions log in the public repo')
     assert.match(src, /evals\/bench\/dev\/<id>\.json/, 'the friction becomes a dev case')
     assert.match(src, /Never read or edit `evals\/bench\/holdout\/`/, 'the holdout is off limits to the proposer')
     assert.match(src, /node evals\/bench\.mjs --base HEAD --log/, 'the bench runs old vs new and logs the verdict')
@@ -781,10 +782,10 @@ suite('retro swarm loop', () => {
     assert.match(src, /clone the `repository` URL/, 'a cache install benches in a clone, never in the cache')
     assert.match(src, /Rejected and\s+unproven changes are never applied/, 'only adopted changes reach this machine')
     assert.match(src, /git status --porcelain`\s+empty/, 'the change starts from a clean tree, so the bench measures only it')
-    assert.match(src, /cherry-pick every commit\s+this retro made/, 'cases and log lines travel upstream with the change')
+    assert.match(src, /cherry-pick the adopted\s+commits/, 'only adopted changes and their cases travel upstream')
     assert.match(src, /never whole files/, 'a cache install gets the diff, not overwritten files')
-    assert.match(src, /append, never overwrite/, 'the cache keeps its own decisions history')
-    assert.match(src, /full diff of every commit this retro made/, 'consent covers cases and log lines, not only adopted changes')
+    assert.match(src, /exact diff of the adopted commits/, 'consent shows exactly what goes out')
+    assert.match(src, /~\/\.forge\/bench-rejected\//, 'a rejected change leaves its case local, uncommitted')
   })
 })
 

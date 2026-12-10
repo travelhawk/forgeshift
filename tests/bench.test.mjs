@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { decide, parseCase, loadCases, runChecks, bench, render, COST_DROP, MIN_COST_TRIALS, DECISIONS, ROOT } from '../evals/bench.mjs'
+import { decide, parseCase, loadCases, runChecks, bench, render, COST_DROP, MIN_COST_TRIALS, decisionsLog, ROOT } from '../evals/bench.mjs'
 
 const r = (pass, costUsd = 0.1) => ({ pass, costUsd, tokens: 1000, ms: 1000 })
 const kase = (id, base, cand, extra = {}) => ({ id, holdout: false, base, cand, ...extra })
@@ -156,7 +156,7 @@ console.log(JSON.stringify({ type: 'result', is_error: leak, result: leak ? 'cas
 `
 
 suite('bench runner: stubbed claude, real git', () => {
-  let tmp, repo, stub
+  let tmp, repo, stub, logFile
   const g = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, stdio: 'pipe' })
   const setMode = m => writeFileSync(join(repo, 'skills', 'demo', 'SKILL.md'), `# demo\nMODE ${m}\n`)
   const caseJson = (id, prompt) => JSON.stringify({ id, prompt, checks: [{ output: 'ALPHA' }, { file: 'out.txt', match: 'done' }] })
@@ -172,6 +172,8 @@ suite('bench runner: stubbed claude, real git', () => {
   before(() => {
     tmp = mkdtempSync(join(tmpdir(), 'forge-bench-test-'))
     repo = join(tmp, 'repo'); stub = join(tmp, 'claude-stub.mjs')
+    logFile = join(tmp, 'local', 'nested', 'bench-decisions.md') // dir created on first write
+    process.env.FORGE_BENCH_LOG = logFile
     writeFileSync(stub, STUB)
     for (const d of ['skills/demo', '.claude-plugin', 'evals/bench/dev', 'evals/bench/holdout']) mkdirSync(join(repo, d), { recursive: true })
     writeFileSync(join(repo, '.claude-plugin', 'plugin.json'), '{"name":"forge"}')
@@ -183,6 +185,7 @@ suite('bench runner: stubbed claude, real git', () => {
     g('add', '-A'); g('commit', '-qm', 'base')
   })
   after(() => {
+    delete process.env.FORGE_BENCH_LOG
     try { execFileSync('git', ['worktree', 'prune'], { cwd: repo }) } catch { /* fixture gone */ }
     rmSync(tmp, { recursive: true, force: true, maxRetries: 3 })
   })
@@ -196,10 +199,12 @@ suite('bench runner: stubbed claude, real git', () => {
     const out = render(o)
     assert.doesNotMatch(out, /hidden-case-zq|SECRET PROMPT ZQ/, 'holdout content never reaches the report')
     assert.match(out, /holdout passes \(1 cases\) \| 2\/2 \| 0\/2/)
-    const log = readFileSync(join(repo, DECISIONS), 'utf8')
+    assert.equal(decisionsLog(), logFile, 'FORGE_BENCH_LOG overrides the default path')
+    const log = readFileSync(logFile, 'utf8')
     assert.match(log, /\| make demo worse \| reject \| 2\/2 -> 0\/2 \| 2\/2 -> 0\/2 \|/)
     assert.doesNotMatch(log, /hidden-case-zq/)
-    rmSync(join(repo, DECISIONS))
+    assert.ok(!existsSync(join(repo, 'evals/bench/DECISIONS.md')), 'the log never lands in the repo')
+    rmSync(logFile)
   })
 
   test('identical behaviour is unproven; a clearly cheaper candidate needs enough trials', async () => {
@@ -285,7 +290,7 @@ suite('bench runner: stubbed claude, real git', () => {
       assert.equal(o.verdict, 'error')
       assert.match(o.reasons[0], /isolation broken/)
     } finally { delete process.env.STUB_FOREIGN }
-    assert.ok(!existsSync(join(repo, DECISIONS)), 'no --log, no log write')
+    assert.ok(!existsSync(logFile), 'no --log, no log write')
     for (const trials of [0, NaN, 1.5]) assert.equal((await touched(() => run({ trials }))).verdict, 'error')
   })
 })

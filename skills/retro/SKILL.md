@@ -102,9 +102,9 @@ Otherwise it is a marketplace-cache install with no repo: clone the `repository`
 `$FORGE_HOME/.claude-plugin/plugin.json` into the scratchpad; the clone is the checkout. `cd`
 into the checkout; paths below are relative to it.
 
-Read `evals/bench/DECISIONS.md` in the checkout and in `$FORGE_HOME` first (a cache install
-keeps its own copy): a change logged `reject` or `unproven` is not proposed again without new
-evidence.
+Read the local decisions log first, `${FORGE_BENCH_LOG:-~/.forge/bench-decisions.md}` (outside
+git, never published): a change logged `reject` or `unproven` is not proposed again without
+new evidence. Adopted changes are in `git log`.
 
 | Friction | Fix layer |
 |---|---|
@@ -144,31 +144,30 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
    `node evals/bench.mjs --base HEAD --log "<change>"`; add `--trials 3` when the claim is
    "cheaper" (cost needs three trials).
 6. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
-   - `adopt` → commit change + case + log line, evidence and bench table in the message
-     ("retro: allow pnpm create — kickoff prompted 3x during recipes build").
-   - `reject` or `unproven` → revert the harness edit, commit case + log line only. Report it
-     unproven, never better.
+   - `adopt` → commit change + case, evidence and bench table in the message ("retro: allow
+     pnpm create — kickoff prompted 3x during recipes build"). The commit is the public record.
+   - `reject` or `unproven` → revert the harness edit and move the case to
+     `~/.forge/bench-rejected/`: nothing is committed, the local log keeps the numbers. Report
+     it unproven, never better.
    - `error` → nothing committed; fix the setup, at most two re-runs.
 
 ## 6. Apply to this machine
 
 Checkout is `$FORGE_HOME`: the adopted commits are live. **A marketplace-cache install** gets
 only the diff of each adopted commit, never whole files:
-`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`, plus the
-`evals/bench/DECISIONS.md` lines its copy lacks (append, never overwrite). Say plainly that
-the next plugin update overwrites them, which makes the §7 PR the only durable path. Rejected and unproven changes are never applied.
-Unverified items not in `DECISIONS.md` get one line each in the closing report so the next
-retro does not re-propose them.
+`git -C <clone> diff <sha>^ <sha> -- . ':!evals' | (cd "$FORGE_HOME" && git apply)`. Say
+plainly that the next plugin update overwrites them, which makes the §7 PR the only durable
+path. Rejected and unproven changes are never applied. Unverified items get one line each in
+the closing report.
 
 ## 7. Propose upstream (ask — this is the swarm loop)
 
 Forge improves as a swarm: each user's retro fixes their own install, the good fixes flow back
 as PRs, the repo owner decides what merges. **Informed consent — show before asking:**
 
-- **Exactly what would be sent:** the full diff of every commit this retro made
-  (`git diff <sha-before-the-retro>..HEAD` in the checkout): adopted changes, every new bench
-  case and every log line, rejected ones included, plus the draft PR body, into a repo that
-  may be public. This is ALL that leaves the machine — never the session, never product code.
+- **Exactly what would be sent:** the exact diff of the adopted commits (`git show <sha>`
+  for each: the change and its bench case) and the draft PR body, into a repo that may be
+  public. The decisions log and rejected cases stay local. This is ALL that leaves the machine — never the session, never product code.
   Evidence lines can name the user's product; **offer to redact product-identifying details**.
 - **Where it goes:** the upstream repo URL and its maintainer, plus anyone with repo access.
 - **What gets created:** collaborators push a branch upstream; anyone else gets a fork
@@ -183,9 +182,8 @@ On yes:
 
 1. Resolve the upstream (`git remote get-url origin` in the checkout).
 2. **Base the branch on the remote, not on local state** — `git fetch origin`, then
-   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick every commit
-   this retro made (adopted changes, new cases, log lines). On a cache install the §4 clone is
-   that tree.
+   `git checkout -b retro/<slug> origin/<default-branch>`, and cherry-pick the adopted
+   commits. On a cache install the §4 clone is that tree.
 3. `npm ci && npm test` green in the PR tree before pushing (hard rule 11) — this is also where
    the git-dependent tests finally run for real. Run `npm run eval:gate` too: upstream CI
    re-runs both, and a measured regression (quality down, cost past budget — `docs/EVALS.md`)
@@ -194,8 +192,8 @@ On yes:
    `gh repo fork <upstream> --remote=true` (idempotent), push there, and
    `gh pr create --repo <upstream> --head <your-login>:<branch>`. A private upstream can only be
    forked with read access and if "Allow forking" is enabled — say so rather than retrying.
-5. `gh pr create` with the evidence per change (locator → verified cause → change → expected
-   effect → falsifier; rejected and unverified items listed). `gh` missing or unauthenticated →
+5. `gh pr create` with the evidence per adopted change (locator → verified cause → change →
+   expected effect → falsifier, bench numbers). `gh` missing or unauthenticated →
    report the manual steps, never fail silently.
 6. **Never merge it.** Report the PR URL and move on.
 

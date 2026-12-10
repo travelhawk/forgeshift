@@ -70,8 +70,10 @@ node evals/bench.mjs --base HEAD --log "status: never recreate PROGRESS.md"   # 
 | `unproven` | everything else. No change is not better |
 
 Default 1 trial per arm (`--trials N`); a case whose pass count differs gets one re-run of both
-arms. Scores and totals include the re-runs. `--log` appends the verdict and numbers to
-`evals/bench/DECISIONS.md`, which the next retro reads before proposing.
+arms. Scores and totals include the re-runs. `--log` appends the verdict and numbers to a
+local log outside git, `~/.forge/bench-decisions.md` (override: `FORGE_BENCH_LOG`), which the
+next retro reads before proposing. Rejected ideas never reach the public repo; an adopted
+change carries its bench numbers in its commit message.
 
 **Cases** are JSON files: `id`, `prompt`, optional `files` (seed workspace), optional
 `allowedTools` (passed to `--allowedTools`; the run is `acceptEdits` and denies every other
