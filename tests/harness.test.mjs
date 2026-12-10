@@ -838,6 +838,27 @@ suite('retro swarm loop', () => {
     assert.match(src, /State the falsifier/i, 'every applied change carries an observable did-it-work signal')
     assert.match(src, /unverified — not applied/i, 'unproven items are reported, never committed')
   })
+
+  // A change replaces the old harness only after a real A/B run says so (2026-12-07).
+  test('retro proves a change on the live bench, logs the verdict, never reads the holdout', () => {
+    const src = read('skills', 'retro', 'SKILL.md')
+    assert.match(src, /~\/\.forge\/bench-decisions\.md/, 'the local decisions log is read before proposing')
+    assert.doesNotMatch(src, /DECISIONS\.md/, 'no decisions log in the public repo')
+    assert.match(src, /evals\/bench\/dev\/<id>\.json/, 'the friction becomes a dev case')
+    assert.match(src, /Never read or edit `evals\/bench\/holdout\/`/, 'the holdout is off limits to the proposer')
+    assert.match(src, /node evals\/bench\.mjs --base HEAD --log/, 'the bench runs old vs new and logs the verdict')
+    assert.match(src, /The verdict decides, not you/, 'adopt or discard follows the bench, not the agent')
+    assert.match(src, /unproven, never better/i, 'an unmeasured change is never claimed better')
+    assert.match(src, /Edit this ONE change/, 'one change per bench, so the verdict belongs to it')
+    assert.ok(src.indexOf('FORGE_HOME="') < src.indexOf('$FORGE_HOME/'), '$FORGE_HOME is defined before it is used')
+    assert.match(src, /clone the `repository` URL/, 'a cache install benches in a clone, never in the cache')
+    assert.match(src, /Rejected and\s+unproven changes are never applied/, 'only adopted changes reach this machine')
+    assert.match(src, /git status --porcelain`\s+empty/, 'the change starts from a clean tree, so the bench measures only it')
+    assert.match(src, /cherry-pick the adopted\s+commits/, 'only adopted changes and their cases travel upstream')
+    assert.match(src, /never whole files/, 'a cache install gets the diff, not overwritten files')
+    assert.match(src, /exact diff of the adopted commits/, 'consent shows exactly what goes out')
+    assert.match(src, /~\/\.forge\/bench-rejected\//, 'a rejected change leaves its case local, uncommitted')
+  })
 })
 
 // --- 2026-09-11 workflow eval fixes ------------------------------------------------
