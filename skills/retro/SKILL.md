@@ -115,14 +115,7 @@ new evidence. Adopted changes are in `git log`.
 | Model too big/small for a stage | workflow `model:`/`effort:` or agent frontmatter |
 | A rule everyone kept re-explaining | `AGENTS.md` (and something stale comes OUT) |
 
-Per item, in this order: **evidence locator → verified cause → the exact change → expected
-effect → falsifier.** The user approves or rejects each. A proposal presented without its
-locator is not ready to be approved.
-
-## 5. Prove it — one change at a time, old harness vs new
-
-An approved change replaces the old harness only if it measurably wins on real runs. Needs
-Claude Code; on another host every change is **unproven**. Per approved change, in order:
+Per drafted change, in order, before the user sees it:
 
 1. **Generalize.** The harness is product-agnostic; the evidence never is. Name the mechanism,
    not the instance ("leaked test workers starve later waves", not "kill orphaned vitest
@@ -130,20 +123,48 @@ Claude Code; on another host every change is **unproven**. Per approved change, 
    single product in **that product's** `AGENTS.md`: would it still be true for a CLI tool in
    Rust? Grep the touched files for the product's name, framework, libraries and domain words.
    Keep the *number* that made the case.
-2. **Edit this ONE change** in the checkout, starting from a clean tree (`git status --porcelain`
+2. **Fresh-context review.** You wrote the proposal, so you cannot judge it. Spawn
+   `forge-quench` with **only** the cited evidence (error, transcript excerpt, commit), the
+   harness text before and the proposed diff, never your reasoning or the ledger, plus this
+   checklist and verdict format in the prompt:
+   - Does the change fix the cited friction at its cause?
+   - Is it general, or overfit to this one run?
+   - Is it the smallest change that works? Does it delete or weaken anything still needed?
+   - Is the friction harness-caused at all? If not, the right answer is no change.
+   - Does it conflict with another harness rule?
+   - Answer `approve`, `revise` or `reject`, with concrete fixes; a corrected diff is welcome.
+
+   On `revise`, apply the fixes once and have it re-check once: **max 2 rounds**. Anything not
+   `approve` by then is dropped and logged as a reviewer reject in
+   `${FORGE_BENCH_LOG:-~/.forge/bench-decisions.md}`, so it is not proposed again. If the file
+   is new, start it with the header `evals/bench.mjs` writes
+   (`| Date | Change | Verdict | Dev passes | Holdout passes | Cost | Model x trials | Reason |`
+   and its `|---|` row), then append
+   `| <date> | <change> | reject | - | - | - | - | reviewer: <reason> |`.
+3. **Consent.** Present each approved change: **evidence locator → verified cause → the exact
+   change (the reviewed diff) → expected effect → falsifier.** The user approves or rejects
+   each. A proposal presented without its locator is not ready to be approved.
+
+## 5. Prove it — one change at a time, old harness vs new
+
+An approved change replaces the old harness only if it measurably wins on real runs; the bench
+is the hard gate. Needs Claude Code; on another host every change is **unproven**. Per change
+the reviewer and the user approved, in order:
+
+1. **Edit this ONE change** in the checkout, starting from a clean tree (`git status --porcelain`
    empty; otherwise stop and ask), and leave it uncommitted. **Cut prose, never contracts**:
    `tests/harness.test.mjs` pins exact phrases; a broken pin means restore the phrase, never
    relax the regex or delete the test (hard rule 1). A regex with a literal space does not
    match across a newline.
-3. **Add a case**: the cited friction as `evals/bench/dev/<id>.json` (format: `docs/EVALS.md`),
+2. **Add a case**: the cited friction as `evals/bench/dev/<id>.json` (format: `docs/EVALS.md`),
    failing on the old harness for the cited reason. Existing cases are not edited. The repo is
    public: no product names, no secrets.
-4. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
+3. **Never read or edit `evals/bench/holdout/`** or a private holdout dir. The bench refuses a
    candidate that edits it; not reading it rests on you alone.
-5. **Bench** in the background, it takes minutes:
+4. **Bench** in the background, it takes minutes:
    `node evals/bench.mjs --base HEAD --log "<change>"`; add `--trials 3` when the claim is
    "cheaper" (cost needs three trials).
-6. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
+5. **The verdict decides, not you.** Suite green before any commit (hard rule 11).
    - `adopt` → commit change + case, evidence and bench table in the message ("retro: allow
      pnpm create — kickoff prompted 3x during recipes build"). The commit is the public record.
    - `reject` or `unproven` → revert the harness edit and move the case to
@@ -207,7 +228,7 @@ Report four buckets, never fewer:
 | Bucket | What it says |
 |---|---|
 | Applied | the change, its evidence locator, bench numbers, falsifier |
-| Rejected | the item and the user's reason or the bench verdict with its numbers |
+| Rejected | the item and the user's reason, the reviewer's reason (`reviewer: <reason>`), or the bench verdict with its numbers |
 | Unverified — not applied | the symptom, what evidence would settle it; bench `unproven` lands here |
 | Routed, not applied | wishes and new capabilities, sent to `/forge:next` |
 
