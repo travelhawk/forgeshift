@@ -131,8 +131,12 @@ bench after it is merged. The guard also refuses a module hook (`--import`, `--r
 `--loader`, `--experimental-loader`) in the node flags, any non-empty `NODE_OPTIONS` or
 `npm_config_node_options`, and `node-options` in any npmrc (`npm config get node-options`, so repo,
 user and global). `evals/`, `tests/meta.test.mjs` and `.npmrc` are removed from the harness copy
-before the agent runs. The retro gets no shell (Read, Edit, Write, Grep, Glob): in headless
-`acceptEdits` mode its writes land only in its workspace and harness copy. Each run gets a fresh
+before the agent runs. Meta runs are `--restricted` with `--tools Read,Edit,Write,Grep,Glob,Skill` and
+`--disallowedTools Bash,PowerShell` (`--allowedTools` alone only pre-approves): no tool runs code,
+and file tools reach only the run's workspace and its harness copy; the pristine snapshot sits in a
+separate temp dir. npm is the `npm-cli.js` next to the running node, started without a shell; any
+executable (`*.exe`, `*.cmd`, `*.bat`, `*.com`, `*.ps1`, `npm`, `node`, `git`) in the repo root
+refuses the run. Every git call ignores replace refs (`GIT_NO_REPLACE_OBJECTS=1`). Each run gets a fresh
 copy; a run that edits it fails. A run that writes to the grading files fails, and the whole result
 is refused, as is one after which an npmrc sets `node-options`. Same runner and isolation as the bench.
 

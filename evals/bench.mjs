@@ -173,14 +173,17 @@ function killTree(child) {
 // user's own skill folder are not filtered by these flags (--safe-mode would drop
 // --plugin-dir too). --add-dir lets skills read $FORGE_HOME (a throwaway worktree or
 // copy); the agent's shell is not confined, so a case's allowedTools are reviewed like code.
-export function claudeArgs({ prompt, model, harnessDir, allowedTools }) {
+// restricted (the meta bench): only the allowed tools plus Skill exist, nothing runs code, and file tools stay in the
+// workspace and harnessDir; --allowedTools alone only pre-approves.
+export function claudeArgs({ prompt, model, harnessDir, allowedTools, restricted }) {
   const home = homedir().replace(/\\/g, '/')
   const settings = { autoMemoryEnabled: false, claudeMdExcludes: [`${home}/.claude/CLAUDE.md`, `${home}/.claude/rules/**`, '**/CLAUDE.md'] }
   return ['-p', prompt, '--model', model, '--output-format', 'stream-json', '--verbose',
     '--plugin-dir', harnessDir, '--add-dir', harnessDir, '--setting-sources', 'project', '--settings', JSON.stringify(settings),
     '--strict-mcp-config', '--no-session-persistence', '--permission-mode', 'acceptEdits',
     '--permission-prompts', 'none', '--max-budget-usd', '1',
-    ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : [])]
+    ...(allowedTools && allowedTools.length ? ['--allowedTools', allowedTools.join(',')] : []),
+    ...(restricted ? ['--restricted', '--tools', [...allowedTools, 'Skill'].join(','), '--disallowedTools', 'Bash,PowerShell'] : [])]
 }
 
 // prepare(ws) seeds more than files (the meta bench makes a git repo); grade({ output, ws })
@@ -196,7 +199,7 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs, prepare
     const env = { ...process.env, FORGE_HOME: harnessDir }
     delete env.CLAUDE_PLUGIN_ROOT
     const stdout = await new Promise((done, fail) => {
-      const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
+      const child = spawn(claude[0], [...claude.slice(1), ...claudeArgs({ prompt: c.prompt, model, harnessDir, allowedTools: c.allowedTools, restricted: c.restricted })], { cwd: ws, env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' })
       let out = '', err = ''
       child.stdout.setEncoding('utf8'); child.stderr.setEncoding('utf8')
       let reaped = false
@@ -229,7 +232,9 @@ export async function runCase(c, { claude, model, harnessDir, timeoutMs, prepare
 // --- harness snapshots and self-grading guards --------------------------------------
 
 const BENCH_SCRIPT = 'evals/bench.mjs'
-export const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] })
+// Replace refs could make a ref show content it does not have: ignored for every call.
+export const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1' } })
 const lines = s => s.split('\n').map(l => l.trim()).filter(Boolean)
 // Committed and uncommitted edits since ref, plus untracked files.
 export const changedSince = (root, ref, ...paths) => [...lines(git(root, 'diff', '--name-only', ref, '--', ...paths)),

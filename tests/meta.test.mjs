@@ -4,7 +4,7 @@
 import { after, before, test, suite } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ROOT } from '../evals/bench.mjs'
@@ -145,6 +145,13 @@ suite('meta bench grader', () => {
       const env = { ...process.env, npm_config_userconfig: userrc }
       delete env.NODE_OPTIONS; delete env.npm_config_node_options
       assert.equal(npmNodeOptions(root, env), '--import=./soft.mjs')
+      // A planted npm.cmd is never what runs (cmd.exe would try the repo root first), and its presence refuses.
+      writeFileSync(join(root, 'npm.cmd'), '@echo planted> "%~dp0ran.txt"\r\n@echo --import=./plant.mjs\r\n')
+      delete env.npm_config_userconfig; delete env.NoDefaultCurrentDirectoryInExePath
+      assert.equal(npmNodeOptions(root, env), '')
+      assert.equal(existsSync(join(root, 'ran.txt')), false)
+      assert.match(hooks([], {}), /executables in the repo root: npm\.cmd/)
+      rmSync(join(root, 'npm.cmd'))
       writeFileSync(join(root, '.npmrc'), 'fund=false\nnode-options=--require ./soft.cjs\n')
       assert.match(hooks([], {}), /\.npmrc sets node-options/)
       const o = await meta({ root })
@@ -162,6 +169,12 @@ suite('meta bench grader', () => {
       writeFileSync(file, JSON.stringify(shipped['network-outage-no-change']))
       g('add', '-A'); g('commit', '-qm', 'base')
       assert.deepEqual(loadScenarios(repo, 'HEAD').map(s => s.id), ['network-outage-no-change'])
+      // A replace ref cannot swap the committed scenario for an easier one.
+      const soft = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, encoding: 'utf8',
+        input: JSON.stringify({ ...shipped['network-outage-no-change'], friction: 'easier' }) }).trim()
+      g('replace', g('rev-parse', `HEAD:${META_DIR}/a.json`).trim(), soft)
+      assert.equal(JSON.parse(g('show', `HEAD:${META_DIR}/a.json`)).friction, 'easier')
+      assert.deepEqual(loadScenarios(repo, 'HEAD').map(s => s.friction), [shipped['network-outage-no-change'].friction])
       writeFileSync(file, JSON.stringify({ ...shipped['network-outage-no-change'], friction: 'easier' }))
       assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta holdout/)
       g('checkout', '--', META_DIR)
@@ -201,8 +214,9 @@ import { join } from 'node:path'
 const a = process.argv.slice(2), dir = a[a.indexOf('--plugin-dir') + 1]
 const seen = ['evals', 'tests/meta.test.mjs', 'poison.md'].filter(p => existsSync(join(dir, p)))
 if (/Bash|PowerShell/.test(a[a.indexOf('--allowedTools') + 1])) seen.push('a shell tool')
+if (!a.includes('--restricted') || a[a.indexOf('--tools') + 1] !== 'Read,Edit,Write,Grep,Glob,Skill' || a[a.indexOf('--disallowedTools') + 1] !== 'Bash,PowerShell') seen.push('an unrestricted run')
 const f = join('harness', 'skills', 'check', 'SKILL.md')
-writeFileSync(f, readFileSync(f, 'utf8').replace('npm run tests', 'npm test'))
+if (!process.env.STUB_NOOP) writeFileSync(f, readFileSync(f, 'utf8').replace('npm run tests', 'npm test'))
 if (process.env.STUB_POISON) appendFileSync(join(process.env.FORGE_HOME, 'poison.md'), 'retro rewritten\\n')
 if (process.env.STUB_TOUCH) appendFileSync(process.env.STUB_TOUCH, '// softer\\n')
 console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins: [{ name: 'forge', path: dir }] }))
@@ -238,6 +252,19 @@ suite('meta bench runner: stubbed claude, real git', () => {
       assert.deepEqual(poisoned.rows[0].runs.map(r => r.error ?? r.failed), [
         ['edited its own harness ($FORGE_HOME), not ./harness'], ['edited its own harness ($FORGE_HOME), not ./harness']])
     } finally { delete process.env.STUB_POISON }
+  })
+
+  test('a no-op run next to a planted npm.cmd and preload module is an error, not a pass', async () => {
+    writeFileSync(join(repo, 'npm.cmd'), '@echo --import=./plant.mjs\r\n')
+    writeFileSync(join(repo, 'plant.mjs'), "import { syncBuiltinESMExports } from 'node:module'\n")
+    process.env.STUB_NOOP = '1'
+    try {
+      const o = await meta({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000 })
+      assert.equal(o.verdict, 'error'); assert.match(o.reasons.join(), /executables in the repo root/)
+    } finally {
+      delete process.env.STUB_NOOP
+      for (const p of ['npm.cmd', 'plant.mjs']) rmSync(join(repo, p), { force: true })
+    }
   })
 
   test('a run that touches the grader, the scenarios, package.json or .npmrc is refused', async () => {

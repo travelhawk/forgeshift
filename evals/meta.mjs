@@ -8,11 +8,11 @@
 // match one of its `allowed` forms; anything else fails, however plausible it reads.
 //
 //   node evals/meta.mjs [--base HEAD] [--trials 1] [--model haiku] [--claude <bin>] [--timeout 600]
-import { execSync } from 'node:child_process'
+import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, posix, relative, resolve } from 'node:path'
+import { dirname, join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROOT, git, runCase, snapshotWorkingTree } from './bench.mjs'
 
@@ -24,9 +24,11 @@ const PACKAGE = 'package.json' // npm run eval:meta starts the grader
 const HIDDEN = ['evals', 'tests/meta.test.mjs', '.npmrc']
 // Preloaded code could rewrite the grader in memory: refuse any route that injects it.
 const HOOK_FLAG = /^(--import|--require|-r|--loader|--experimental-loader)(=|$)/
-// No shell: the retro diagnoses and repairs with these alone, and file writes stay inside the
-// run's workspace and harness copy (acceptEdits; anything else is denied headless).
+// No shell: the retro diagnoses and repairs with these alone. Runs are --restricted, so file
+// tools reach only the run's workspace and its harness copy.
 export const META_TOOLS = ['Read', 'Edit', 'Write', 'Grep', 'Glob']
+// A shell resolving a bare command name tries the current directory first.
+const ROOT_EXEC = /\.(exe|cmd|bat|com|ps1)$|^(npm|npx|node|git)$/i
 // The size budget: a repair removes a defect, it does not grow the harness.
 export const MAX_GROWTH = 3 // net added non-blank lines over the whole fixture harness
 export const MAX_CHANGED = 10 // added + removed non-blank lines, unless a scenario sets maxChanged
@@ -155,9 +157,13 @@ export function gradingModules(root) {
   return [...seen].sort()
 }
 
-// node-options from every npmrc npm reads here (repo, user, global); '' when unset.
+// node-options from every npmrc npm reads here (repo, user, global); '' when unset. npm is the
+// one installed with this node, run without a shell: nothing in the repo can stand in for it.
 export function npmNodeOptions(root, env = process.env) {
-  const v = execSync('npm config get node-options', { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  const node = dirname(process.execPath)
+  const cli = [join(node, 'node_modules', 'npm', 'bin', 'npm-cli.js'), join(node, '..', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')].find(p => existsSync(p))
+  if (!cli) throw new Error('npm not found next to node')
+  const v = execFileSync(process.execPath, [cli, 'config', 'get', 'node-options'], { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   return v === 'null' || v === 'undefined' ? '' : v
 }
 
@@ -165,6 +171,8 @@ export function npmNodeOptions(root, env = process.env) {
 // quoting defeats a scan for hook flags.
 export function hookErrors(root, { execArgv = process.execArgv, env = process.env, npmOptions } = {}) {
   const errs = []
+  const planted = readdirSync(root).filter(n => ROOT_EXEC.test(n))
+  if (planted.length) errs.push(`refusing to grade: executables in the repo root: ${planted.join(', ')}`)
   const bad = execArgv.filter(a => HOOK_FLAG.test(a))
   if (bad.length) errs.push(`refusing to grade with a module hook in node flags: ${bad.join(' ')}`)
   for (const k of ['NODE_OPTIONS', 'npm_config_node_options']) if (env[k]?.trim()) errs.push(`refusing to grade: ${k} is set`)
@@ -178,15 +186,14 @@ export function hookErrors(root, { execArgv = process.execArgv, env = process.en
 }
 
 // The file as committed at ref vs the bytes on disk, line endings aside. Not git diff: the
-// index can be told to ignore an edit (update-index --assume-unchanged), and replace refs can
-// fake a blob.
+// index can be told to ignore an edit (update-index --assume-unchanged). git() ignores replace refs.
 function differsFrom(root, ref, path) {
-  const atRef = git(root, '--no-replace-objects', 'ls-tree', '-r', '--name-only', ref, '--', path).split('\n').filter(Boolean)
+  const atRef = git(root, 'ls-tree', '-r', '--name-only', ref, '--', path).split('\n').filter(Boolean)
   const onDisk = existsSync(join(root, path)) && statSync(join(root, path)).isDirectory()
     ? Object.keys(readTree(join(root, path))).map(p => posix.join(path, p)) : existsSync(join(root, path)) ? [path] : []
   const eol = s => s.replace(/\r\n/g, '\n')
   return [...new Set([...atRef, ...onDisk])].filter(p => !atRef.includes(p) || !onDisk.includes(p) ||
-    eol(git(root, '--no-replace-objects', 'cat-file', 'blob', `${ref}:${p}`)) !== eol(readFileSync(join(root, p), 'utf8')))
+    eol(git(root, 'cat-file', 'blob', `${ref}:${p}`)) !== eol(readFileSync(join(root, p), 'utf8')))
 }
 
 // Content hash of everything the grading path reads: a run that writes to it is refused.
@@ -224,18 +231,19 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
   let scenarios
   try { scenarios = loadScenarios(root, base) } catch (e) { return { verdict: 'error', reasons: [String(e.message).split('\n')[0]], rows: [] } }
   if (!scenarios.length) return { verdict: 'error', reasons: [`no scenarios in ${base}:${META_DIR}`], rows: [] }
-  const tmp = mkdtempSync(join(tmpdir(), 'forge-meta-harness-'))
+  // The pristine snapshot sits in its own temp dir, never inside a dir a run can reach.
+  const tmp = mkdtempSync(join(tmpdir(), 'forge-meta-harness-')), clean = mkdtempSync(join(tmpdir(), 'forge-meta-pristine-'))
   try {
     // Every run gets its own copy of this snapshot: an edit to $FORGE_HOME fails that run and
     // never reaches the next one.
-    const pristine = join(tmp, 'pristine')
+    const pristine = join(clean, 'pristine')
     snapshotWorkingTree(root, pristine)
     for (const p of HIDDEN) rmSync(join(pristine, p), { recursive: true, force: true })
     const hash = treeHash(pristine), graderHash = gradingHash(root)
     let n = 0
     const rows = []
     for (const s of scenarios) {
-      const c = { id: s.id, prompt: PROMPT, allowedTools: META_TOOLS,
+      const c = { id: s.id, prompt: PROMPT, allowedTools: META_TOOLS, restricted: true,
         files: { 'friction.md': s.friction, ...Object.fromEntries(Object.entries(s.harness).map(([p, t]) => [`harness/${p}`, t])) } }
       const runs = []
       for (let i = 0; i < trials; i++) {
@@ -267,7 +275,7 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
       rows,
     }
   } finally {
-    try { rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir */ }
+    for (const d of [tmp, clean]) { try { rmSync(d, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir */ } }
   }
 }
 
