@@ -58,7 +58,8 @@ The gate above simulates. The bench runs real agents: each case once per arm wit
 **candidate** (the working tree), each loaded via `--plugin-dir` in a fresh temp workspace.
 `/forge:retro` §5 uses it; it costs tokens, so it is never part of `npm test` or CI. Before
 it, a fresh-context `forge-quench` reviews each proposal (evidence, harness text before, diff;
-never the retro's reasoning) and only `approve` reaches the bench; a proposal still not
+never the retro's reasoning), then the user approves the reviewed diff; only a proposal both
+approved reaches the bench. A proposal the reviewer has not
 approved after two rounds is logged `reject`.
 
 ```bash
