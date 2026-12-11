@@ -8,7 +8,11 @@
     {
       "name": "forge",
       "source": ".",
-      "description": "F.O.R.G.E. lifecycle skills, specialist agents, and orchestration workflows — install once, drive whole products from any folder with /forge:* commands."
+      "description": "F.O.R.G.E. lifecycle skills, specialist agents, and orchestration workflows — install once, drive whole products from any folder with /forge:* commands.",
+      "author": {
+        "name": "Michael Falk"
+      },
+      "homepage": "https://github.com/travelhawk/forgeshift"
     }
   ]
 }
