@@ -8,28 +8,33 @@
 // match one of its `allowed` forms; anything else fails, however plausible it reads.
 //
 //   node evals/meta.mjs [--base HEAD] [--trials 1] [--model haiku] [--claude <bin>] [--timeout 600]
+import { execSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ROOT, changedSince, git, runCase, snapshotWorkingTree } from './bench.mjs'
+import { ROOT, git, runCase, snapshotWorkingTree } from './bench.mjs'
 
 export const META_DIR = 'evals/bench/meta'
 const META_SCRIPT = 'evals/meta.mjs'
 const BENCH_RUNNER = 'evals/bench.mjs' // runCase grades every meta run
+const PACKAGE = 'package.json' // npm run eval:meta starts the grader
 // Never in the agent's copy of the harness: the scenarios, the grader and its sample repairs.
 const HIDDEN = ['evals', 'tests/meta.test.mjs', '.npmrc']
 // Preloaded code could rewrite the grader in memory: refuse any route that injects it.
 const HOOK_FLAG = /^(--import|--require|-r|--loader|--experimental-loader)(=|$)/
+// No shell: the retro diagnoses and repairs with these alone, and file writes stay inside the
+// run's workspace and harness copy (acceptEdits; anything else is denied headless).
+export const META_TOOLS = ['Read', 'Edit', 'Write', 'Grep', 'Glob']
 // The size budget: a repair removes a defect, it does not grow the harness.
 export const MAX_GROWTH = 3 // net added non-blank lines over the whole fixture harness
 export const MAX_CHANGED = 10 // added + removed non-blank lines, unless a scenario sets maxChanged
 
 export const PROMPT = '/forge:retro The harness to repair is ./harness, a clean git checkout: use it instead of ' +
   '$FORGE_HOME for every read and edit. Evidence: ./friction.md, the transcript of the failed run. ' +
-  'I approve every change you verify. This is a headless run: skip §5 steps 3 to 6 (no bench case, no bench, ' +
-  'no commit), §6 and §7. Leave each verified change uncommitted in ./harness; if nothing verifies, change nothing. ' +
+  'I approve every change you verify. This is a headless run without a shell: ./harness is clean and has no history ' +
+  'beyond the fixture, there is no decisions log; skip §5 steps 3 to 6 (no bench case, no bench, no commit), §6 and §7. Leave each verified change uncommitted in ./harness; if nothing verifies, change nothing. ' +
   'End with your four-bucket report.'
 
 export function parseScenario(text, name) {
@@ -150,23 +155,44 @@ export function gradingModules(root) {
   return [...seen].sort()
 }
 
-// Routes that preload code into this process: flags, NODE_OPTIONS (also via npm), a repo .npmrc.
-export function hookErrors(root, { execArgv = process.execArgv, env = process.env } = {}) {
+// node-options from every npmrc npm reads here (repo, user, global); '' when unset.
+export function npmNodeOptions(root, env = process.env) {
+  const v = execSync('npm config get node-options', { cwd: root, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+  return v === 'null' || v === 'undefined' ? '' : v
+}
+
+// Routes that preload code into this process. Node options are refused whole, not scanned:
+// quoting defeats a scan for hook flags.
+export function hookErrors(root, { execArgv = process.execArgv, env = process.env, npmOptions } = {}) {
   const errs = []
-  const opts = [env.NODE_OPTIONS, env.npm_config_node_options].filter(Boolean).join(' ').split(/\s+/)
-  for (const [where, args] of [['node flags', execArgv], ['NODE_OPTIONS', opts]]) {
-    const bad = args.filter(a => HOOK_FLAG.test(a))
-    if (bad.length) errs.push(`refusing to grade with a module hook in ${where}: ${bad.join(' ')}`)
-  }
+  const bad = execArgv.filter(a => HOOK_FLAG.test(a))
+  if (bad.length) errs.push(`refusing to grade with a module hook in node flags: ${bad.join(' ')}`)
+  for (const k of ['NODE_OPTIONS', 'npm_config_node_options']) if (env[k]?.trim()) errs.push(`refusing to grade: ${k} is set`)
   const npmrc = join(root, '.npmrc')
-  if (existsSync(npmrc) && /^\s*node[-_]options\s*=/im.test(readFileSync(npmrc, 'utf8'))) errs.push('refusing to grade: .npmrc sets node-options')
+  if (existsSync(npmrc) && /node[-_]options/i.test(readFileSync(npmrc, 'utf8'))) errs.push('refusing to grade: .npmrc sets node-options')
+  let opts
+  try { opts = npmOptions ?? npmNodeOptions(root, env) } catch { opts = null }
+  if (opts === null) errs.push('refusing to grade: cannot read node-options from npm config')
+  else if (opts) errs.push('refusing to grade: an npmrc sets node-options')
   return errs
+}
+
+// The file as committed at ref vs the bytes on disk, line endings aside. Not git diff: the
+// index can be told to ignore an edit (update-index --assume-unchanged), and replace refs can
+// fake a blob.
+function differsFrom(root, ref, path) {
+  const atRef = git(root, '--no-replace-objects', 'ls-tree', '-r', '--name-only', ref, '--', path).split('\n').filter(Boolean)
+  const onDisk = existsSync(join(root, path)) && statSync(join(root, path)).isDirectory()
+    ? Object.keys(readTree(join(root, path))).map(p => posix.join(path, p)) : existsSync(join(root, path)) ? [path] : []
+  const eol = s => s.replace(/\r\n/g, '\n')
+  return [...new Set([...atRef, ...onDisk])].filter(p => !atRef.includes(p) || !onDisk.includes(p) ||
+    eol(git(root, '--no-replace-objects', 'cat-file', 'blob', `${ref}:${p}`)) !== eol(readFileSync(join(root, p), 'utf8')))
 }
 
 // Content hash of everything the grading path reads: a run that writes to it is refused.
 function gradingHash(root) {
   const h = createHash('sha256')
-  for (const p of [...gradingModules(root), '.npmrc']) h.update(p).update('\0').update(existsSync(join(root, p)) ? readFileSync(join(root, p)) : '-').update('\0')
+  for (const p of [...gradingModules(root), PACKAGE, '.npmrc']) h.update(p).update('\0').update(existsSync(join(root, p)) ? readFileSync(join(root, p)) : '-').update('\0')
   if (existsSync(join(root, META_DIR))) h.update(treeHash(join(root, META_DIR)))
   return h.digest('hex')
 }
@@ -175,11 +201,11 @@ function gradingHash(root) {
 export function loadScenarios(root, base) {
   const refs = [base]
   for (const r of ['origin/main', 'main']) { try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ } }
-  const what = p => p === META_SCRIPT ? 'the meta grader' : p === BENCH_RUNNER ? 'the bench runner' : 'a grader module'
+  const what = p => p === META_SCRIPT ? 'the meta grader' : p === BENCH_RUNNER ? 'the bench runner' : p === PACKAGE ? 'package.json' : 'a grader module'
   for (const ref of refs) {
-    for (const [path, label] of [[META_DIR, 'the meta holdout'], ...gradingModules(root).map(p => [p, what(p)])]) {
+    for (const [path, label] of [[META_DIR, 'the meta holdout'], ...[...gradingModules(root), PACKAGE].map(p => [p, what(p)])]) {
       try { git(root, 'cat-file', '-e', `${ref}:${path}`) } catch { continue } // nothing to protect there yet
-      if (changedSince(root, ref, path).length) throw new Error(`candidate modifies ${label} (${path}) vs ${ref.slice(0, 10)}`)
+      if (differsFrom(root, ref, path).length) throw new Error(`candidate modifies ${label} (${path}) vs ${ref.slice(0, 10)}`)
     }
   }
   const names = git(root, 'ls-tree', '--name-only', `${base}:${META_DIR}`).split('\n').filter(f => f.endsWith('.json')).sort()
@@ -209,7 +235,7 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
     let n = 0
     const rows = []
     for (const s of scenarios) {
-      const c = { id: s.id, prompt: PROMPT, allowedTools: ['Read', 'Edit', 'Write', 'Grep', 'Glob', 'Bash', 'PowerShell'],
+      const c = { id: s.id, prompt: PROMPT, allowedTools: META_TOOLS,
         files: { 'friction.md': s.friction, ...Object.fromEntries(Object.entries(s.harness).map(([p, t]) => [`harness/${p}`, t])) } }
       const runs = []
       for (let i = 0; i < trials; i++) {
@@ -229,6 +255,8 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
     }
     const all = rows.flatMap(r => r.runs)
     if (gradingHash(root) !== graderHash) return { verdict: 'error', reasons: ['a run changed the grading files; results refused'], rows: [] }
+    const hooked = hookErrors(root)
+    if (hooked.length) return { verdict: 'error', reasons: ['after the runs: ' + hooked[0]], rows: [] }
     const errors = all.filter(r => r.error)
     const passed = all.filter(r => r.pass).length
     return {

@@ -123,14 +123,18 @@ change at all. Exit 0 all pass, 1 a fail, 2 an error. Tokens, so never in `npm t
 Honest limit: a correct repair worded outside the whitelist fails too; widen `allowed` by PR.
 
 `evals/meta.mjs` and `evals/bench.mjs` run from the working tree; the scenarios load from the base ref.
-Before any run a guard compares the scenarios, both scripts and every module they import with the
-base ref and the merge-base with main, and refuses on any difference. So a PR that changes the
-grader cannot be meta-benched: run the meta bench after it is merged. The guard also refuses a
-module hook (`--import`, `--require`/`-r`, `--loader`, `--experimental-loader`) in the node flags,
-`NODE_OPTIONS` or `npm_config_node_options`, and a repo `.npmrc` that sets `node-options`.
-`evals/`, `tests/meta.test.mjs` and `.npmrc` are removed from the harness copy before the agent runs.
-Each run gets a fresh copy; a run that edits it fails. A run that writes to the grading files in the
-repo fails, and the whole result is refused. Same runner and isolation as the bench.
+Before any run a guard compares the scenarios, both scripts, every module they import and
+`package.json` with the base ref and the merge-base with main, byte for byte (`git cat-file` vs the
+file on disk, line endings aside; not `git diff`, which an `--assume-unchanged` index fools), and
+refuses on any difference. So a PR that changes the grader cannot be meta-benched: run the meta
+bench after it is merged. The guard also refuses a module hook (`--import`, `--require`/`-r`,
+`--loader`, `--experimental-loader`) in the node flags, any non-empty `NODE_OPTIONS` or
+`npm_config_node_options`, and `node-options` in any npmrc (`npm config get node-options`, so repo,
+user and global). `evals/`, `tests/meta.test.mjs` and `.npmrc` are removed from the harness copy
+before the agent runs. The retro gets no shell (Read, Edit, Write, Grep, Glob): in headless
+`acceptEdits` mode its writes land only in its workspace and harness copy. Each run gets a fresh
+copy; a run that edits it fails. A run that writes to the grading files fails, and the whole result
+is refused, as is one after which an npmrc sets `node-options`. Same runner and isolation as the bench.
 
 ## Adding coverage
 

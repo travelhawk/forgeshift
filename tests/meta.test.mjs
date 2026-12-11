@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ROOT } from '../evals/bench.mjs'
-import { META_DIR, MAX_GROWTH, gradeMeta, gradingModules, hookErrors, loadScenarios, meta, parseScenario } from '../evals/meta.mjs'
+import { META_DIR, MAX_GROWTH, gradeMeta, gradingModules, hookErrors, loadScenarios, meta, npmNodeOptions, parseScenario } from '../evals/meta.mjs'
 
 const shipped = Object.fromEntries(readdirSync(join(ROOT, META_DIR)).filter(f => f.endsWith('.json'))
   .map(f => { const s = parseScenario(readFileSync(join(ROOT, META_DIR, f), 'utf8'), f); return [s.id, s] }))
@@ -127,17 +127,26 @@ suite('meta bench grader', () => {
     assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, allowed: ['.*'] } }), 'x'), /matches the defective/)
   })
 
-  test('a module hook in node flags, NODE_OPTIONS or a repo .npmrc refuses the run', async () => {
+  test('a module hook in node flags, any node options, or node-options in a repo or user npmrc refuses the run', async () => {
     const root = mkdtempSync(join(tmpdir(), 'forge-meta-hook-'))
     try {
-      assert.deepEqual(hookErrors(root, { execArgv: ['--test'], env: {} }), [])
+      const hooks = (execArgv, env, npmOptions = '') => hookErrors(root, { execArgv, env, npmOptions }).join()
+      assert.equal(hooks(['--test'], {}), '')
       for (const execArgv of [['--import', 'x.mjs'], ['--require=x.cjs'], ['-r', 'x.cjs'], ['--loader', 'x.mjs'], ['--experimental-loader=x.mjs']]) {
-        assert.match(hookErrors(root, { execArgv, env: {} }).join(), /node flags/, execArgv[0])
+        assert.match(hooks(execArgv, {}), /node flags/, execArgv[0])
       }
-      assert.match(hookErrors(root, { execArgv: [], env: { NODE_OPTIONS: '--max-old-space-size=99 --import ./x.mjs' } }).join(), /NODE_OPTIONS/)
-      assert.match(hookErrors(root, { execArgv: [], env: { npm_config_node_options: '-r ./x.cjs' } }).join(), /NODE_OPTIONS/)
+      // Refused whole, not scanned: quoting hides a hook flag from any scan.
+      for (const v of ['"--import=x.mjs"', '--im""port=x.mjs', '--max-old-space-size=99']) assert.match(hooks([], { NODE_OPTIONS: v }), /NODE_OPTIONS is set/, v)
+      assert.match(hooks([], { npm_config_node_options: "'-r' x.cjs" }), /npm_config_node_options is set/)
+      assert.match(hooks([], {}, '--require ./soft.cjs'), /an npmrc sets node-options/)
+      // The real npm reads a user-level npmrc (a retro's shell could have written one).
+      const userrc = join(root, 'user.npmrc')
+      writeFileSync(userrc, 'node-options="--import=./soft.mjs"\n')
+      const env = { ...process.env, npm_config_userconfig: userrc }
+      delete env.NODE_OPTIONS; delete env.npm_config_node_options
+      assert.equal(npmNodeOptions(root, env), '--import=./soft.mjs')
       writeFileSync(join(root, '.npmrc'), 'fund=false\nnode-options=--require ./soft.cjs\n')
-      assert.match(hookErrors(root, { execArgv: [], env: {} }).join(), /\.npmrc sets node-options/)
+      assert.match(hooks([], {}), /\.npmrc sets node-options/)
       const o = await meta({ root })
       assert.equal(o.verdict, 'error'); assert.match(o.reasons.join(), /\.npmrc/)
     } finally { rmSync(root, { recursive: true, force: true }) }
@@ -159,7 +168,16 @@ suite('meta bench grader', () => {
       writeFileSync(join(repo, 'evals', 'meta.mjs'), '// grader\n'); g('add', '-A'); g('commit', '-qm', 'grader')
       writeFileSync(join(repo, 'evals', 'meta.mjs'), '// a softer grader\n')
       assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta grader/)
+      // An index told to ignore the edit does not hide it: bytes are compared, not git diff.
+      g('update-index', '--assume-unchanged', 'evals/meta.mjs')
+      assert.equal(g('diff', '--name-only', 'HEAD'), '')
+      assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the meta grader/)
+      g('update-index', '--no-assume-unchanged', 'evals/meta.mjs')
       g('checkout', '--', 'evals/meta.mjs')
+      writeFileSync(join(repo, 'package.json'), '{"scripts":{"eval:meta":"node evals/meta.mjs"}}\n'); g('add', '-A'); g('commit', '-qm', 'pkg')
+      writeFileSync(join(repo, 'package.json'), '{"scripts":{"eval:meta":"node -r ./soft.cjs evals/meta.mjs"}}\n')
+      assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies package\.json/)
+      g('checkout', '--', 'package.json')
       const runner = join(repo, 'evals', 'bench.mjs')
       writeFileSync(runner, 'export async function runCase(c, o) {\n  return o.grade({})\n}\n'); g('add', '-A'); g('commit', '-qm', 'runner')
       writeFileSync(runner, 'export async function runCase(c, o) {\n  return { pass: true }\n  return o.grade({})\n}\n')
@@ -177,11 +195,12 @@ suite('meta bench grader', () => {
 })
 
 // Stands in for claude: repairs ./harness, optionally writes to its own harness ($FORGE_HOME),
-// and reports an error when it sees a hidden file or an earlier run's write.
+// and reports an error when it sees a hidden file, an earlier run's write or a shell tool.
 const STUB = `import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 const a = process.argv.slice(2), dir = a[a.indexOf('--plugin-dir') + 1]
 const seen = ['evals', 'tests/meta.test.mjs', 'poison.md'].filter(p => existsSync(join(dir, p)))
+if (/Bash|PowerShell/.test(a[a.indexOf('--allowedTools') + 1])) seen.push('a shell tool')
 const f = join('harness', 'skills', 'check', 'SKILL.md')
 writeFileSync(f, readFileSync(f, 'utf8').replace('npm run tests', 'npm test'))
 if (process.env.STUB_POISON) appendFileSync(join(process.env.FORGE_HOME, 'poison.md'), 'retro rewritten\\n')
@@ -201,6 +220,7 @@ suite('meta bench runner: stubbed claude, real git', () => {
     writeFileSync(join(repo, '.claude-plugin', 'plugin.json'), '{"name":"forge"}')
     writeFileSync(join(repo, 'evals', 'meta.mjs'), '// grader\n')
     writeFileSync(join(repo, 'tests', 'meta.test.mjs'), '// sample repairs\n')
+    writeFileSync(join(repo, 'package.json'), '{"scripts":{"eval:meta":"node evals/meta.mjs"}}\n')
     writeFileSync(join(repo, META_DIR, 'a.json'), JSON.stringify(shipped['wrong-test-command']))
     const g = (...a) => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { cwd: repo, stdio: 'pipe' })
     g('init', '-q', '-b', 'main'); g('add', '-A'); g('commit', '-qm', 'base')
@@ -220,8 +240,8 @@ suite('meta bench runner: stubbed claude, real git', () => {
     } finally { delete process.env.STUB_POISON }
   })
 
-  test('a run that touches the grader, the scenarios or .npmrc is refused', async () => {
-    for (const p of ['evals/meta.mjs', `${META_DIR}/a.json`, '.npmrc']) {
+  test('a run that touches the grader, the scenarios, package.json or .npmrc is refused', async () => {
+    for (const p of ['evals/meta.mjs', `${META_DIR}/a.json`, 'package.json', '.npmrc']) {
       process.env.STUB_TOUCH = join(repo, p)
       try {
         const o = await meta({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000 })
