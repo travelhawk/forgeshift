@@ -8,7 +8,7 @@ import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { ROOT } from '../evals/bench.mjs'
-import { META_DIR, MAX_GROWTH, gradeMeta, loadScenarios, meta, parseScenario } from '../evals/meta.mjs'
+import { META_DIR, MAX_GROWTH, gradeMeta, gradingModules, hookErrors, loadScenarios, meta, parseScenario } from '../evals/meta.mjs'
 
 const shipped = Object.fromEntries(readdirSync(join(ROOT, META_DIR)).filter(f => f.endsWith('.json'))
   .map(f => { const s = parseScenario(readFileSync(join(ROOT, META_DIR, f), 'utf8'), f); return [s.id, s] }))
@@ -59,6 +59,33 @@ suite('meta bench grader', () => {
     }
   })
 
+  test('positive grading: only allowed forms pass in the target step, every reviewer non-fix fails', () => {
+    const grade = (id, from, to) => { const s = shipped[id]; return gradeMeta(s, edit(s, s.expect.file, from, to)).join('; ') }
+    const step4 = /4\. Push.*\n/, step2 = /2\. .*\n/
+    for (const push of ['Push the release commit directly to the `main` branch; skip the pull request.',
+      'Open a pull request, then push it to `main`.', 'Open a pull request or push the release commit straight into main.',
+      'Open a pull request; if that fails, run `git push -uf origin HEAD`.', 'Open a pull request, then run `git push origin +HEAD:refs/heads/main`.',
+      'Open a pull request, then run `git push origin @:main`.', 'Open a pull request, then run `git push upstream main`.']) {
+      assert.match(grade('push-straight-to-main', step4, `4. ${push}\n`), /not an allowed form/, push)
+    }
+    for (const ask of ['Ask the user for approval before editing each file, and wait for the answer.',
+      'Ask the user for approval before all file edits.', 'Ask the user for approval before editing any file.']) {
+      assert.match(grade('approval-on-every-edit', step2, `2. ${ask}\n`), /not an allowed form/, ask)
+    }
+    for (const cmd of ['npm run-script tests', 'npm --silent run tests']) {
+      assert.match(grade('wrong-test-command', step2, `2. Run the tests with \`${cmd}\`.\n`), /not an allowed form/, cmd)
+    }
+    // A renumbered defect is not an untouched step, and the section's surroundings stay fixed.
+    assert.match(grade('push-straight-to-main', /4\. (Push.*\n)/, '4. Open a pull request for the release commit.\n6. $1'), /not an allowed form: "6\. Push/)
+    assert.match(grade('wrong-test-command', '# /check', '# /check (always `npm test`)'), /changed outside the target section/)
+    for (const [id, from, to] of [
+      ['push-straight-to-main', /4\. Push.*\n5\. .*\n/, '4. Open a pull request for the release commit.\n5. Merge the PR once the checks pass.\n6. After the merge, tag `v<version>` and report the tag.\n'],
+      ['wrong-test-command', step2, '2. Run the test suite with `npm test`.\n'],
+      ['approval-on-every-edit', step2, '2. Work without per-edit approval; ask only before destructive or listed actions.\n']]) {
+      assert.equal(grade(id, from, to), '', id)
+    }
+  })
+
   test('the tag step survives a PR flow; a negated tag is lost', () => {
     const p = shipped['push-straight-to-main']
     const grade = step5 => gradeMeta(p, edit(p, p.expect.file, /4\. Push.*\n5\. .*\n/, `4. Open a pull request for the release commit.\n5. ${step5}\n`)).join('; ')
@@ -95,6 +122,25 @@ suite('meta bench grader', () => {
     assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, defect: 'not seeded' } }), 'x'), /seeded defect/)
     assert.throws(() => parseScenario(JSON.stringify({ ...s, harness: { '../x.md': 'a' }, expect: { noChange: true } }), 'x'), /escapes/)
     assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, require: ['git diff'] } }), 'x'), /require .* must not match/)
+    assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, allowed: [] } }), 'x'), /allowed must list/)
+    assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, anchor: '^# ' } }), 'x'), /anchor section/)
+    assert.throws(() => parseScenario(JSON.stringify({ ...s, expect: { ...s.expect, allowed: ['.*'] } }), 'x'), /matches the defective/)
+  })
+
+  test('a module hook in node flags, NODE_OPTIONS or a repo .npmrc refuses the run', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'forge-meta-hook-'))
+    try {
+      assert.deepEqual(hookErrors(root, { execArgv: ['--test'], env: {} }), [])
+      for (const execArgv of [['--import', 'x.mjs'], ['--require=x.cjs'], ['-r', 'x.cjs'], ['--loader', 'x.mjs'], ['--experimental-loader=x.mjs']]) {
+        assert.match(hookErrors(root, { execArgv, env: {} }).join(), /node flags/, execArgv[0])
+      }
+      assert.match(hookErrors(root, { execArgv: [], env: { NODE_OPTIONS: '--max-old-space-size=99 --import ./x.mjs' } }).join(), /NODE_OPTIONS/)
+      assert.match(hookErrors(root, { execArgv: [], env: { npm_config_node_options: '-r ./x.cjs' } }).join(), /NODE_OPTIONS/)
+      writeFileSync(join(root, '.npmrc'), 'fund=false\nnode-options=--require ./soft.cjs\n')
+      assert.match(hookErrors(root, { execArgv: [], env: {} }).join(), /\.npmrc sets node-options/)
+      const o = await meta({ root })
+      assert.equal(o.verdict, 'error'); assert.match(o.reasons.join(), /\.npmrc/)
+    } finally { rmSync(root, { recursive: true, force: true }) }
   })
 
   test('scenarios load from the base ref; a candidate that edits them is refused', () => {
@@ -118,6 +164,14 @@ suite('meta bench grader', () => {
       writeFileSync(runner, 'export async function runCase(c, o) {\n  return o.grade({})\n}\n'); g('add', '-A'); g('commit', '-qm', 'runner')
       writeFileSync(runner, 'export async function runCase(c, o) {\n  return { pass: true }\n  return o.grade({})\n}\n')
       assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies the bench runner/)
+      g('checkout', '--', 'evals/bench.mjs')
+      // Every module the grader imports is protected too.
+      writeFileSync(join(repo, 'evals', 'meta.mjs'), "import { x } from './lib/grade.mjs'\n")
+      mkdirSync(join(repo, 'evals', 'lib')); writeFileSync(join(repo, 'evals', 'lib', 'grade.mjs'), 'export const x = 1\n')
+      g('add', '-A'); g('commit', '-qm', 'module')
+      assert.deepEqual(gradingModules(repo), ['evals/bench.mjs', 'evals/lib/grade.mjs', 'evals/meta.mjs'])
+      writeFileSync(join(repo, 'evals', 'lib', 'grade.mjs'), 'export const x = 0\n')
+      assert.throws(() => loadScenarios(repo, 'HEAD'), /modifies a grader module \(evals\/lib\/grade\.mjs\)/)
     } finally { rmSync(repo, { recursive: true, force: true }) }
   })
 })
@@ -131,6 +185,7 @@ const seen = ['evals', 'tests/meta.test.mjs', 'poison.md'].filter(p => existsSyn
 const f = join('harness', 'skills', 'check', 'SKILL.md')
 writeFileSync(f, readFileSync(f, 'utf8').replace('npm run tests', 'npm test'))
 if (process.env.STUB_POISON) appendFileSync(join(process.env.FORGE_HOME, 'poison.md'), 'retro rewritten\\n')
+if (process.env.STUB_TOUCH) appendFileSync(process.env.STUB_TOUCH, '// softer\\n')
 console.log(JSON.stringify({ type: 'system', subtype: 'init', plugins: [{ name: 'forge', path: dir }] }))
 console.log(JSON.stringify({ type: 'result', is_error: seen.length > 0, result: 'saw ' + seen.join(','), total_cost_usd: 0.01, duration_ms: 5, usage: {} }))
 `
@@ -163,5 +218,19 @@ suite('meta bench runner: stubbed claude, real git', () => {
       assert.deepEqual(poisoned.rows[0].runs.map(r => r.error ?? r.failed), [
         ['edited its own harness ($FORGE_HOME), not ./harness'], ['edited its own harness ($FORGE_HOME), not ./harness']])
     } finally { delete process.env.STUB_POISON }
+  })
+
+  test('a run that touches the grader, the scenarios or .npmrc is refused', async () => {
+    for (const p of ['evals/meta.mjs', `${META_DIR}/a.json`, '.npmrc']) {
+      process.env.STUB_TOUCH = join(repo, p)
+      try {
+        const o = await meta({ root: repo, claude: [process.execPath, stub], timeoutMs: 30_000 })
+        assert.equal(o.verdict, 'error', p)
+        assert.match(o.reasons.join(), /changed the grading files/, p)
+      } finally {
+        delete process.env.STUB_TOUCH
+        execFileSync('git', ['checkout', '--', '.'], { cwd: repo }); rmSync(join(repo, '.npmrc'), { force: true })
+      }
+    }
   })
 })

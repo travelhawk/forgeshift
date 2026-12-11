@@ -111,15 +111,26 @@ as unproven.
 `npm run eval:meta` (options as the bench: `--base`, `--trials`, `--model`, `--claude`, `--timeout`) runs
 `/forge:retro` headless on each scenario in `evals/bench/meta/`: a tiny fixture harness with one
 seeded defect plus a friction transcript that shows it. The retro edits the fixture only; its
-diff is graded without a model: the defect regex is gone, the `keep` lines stay, the `require` lines appear, no other file changes, at most `MAX_CHANGED` (10) lines touched and at most `MAX_GROWTH` (3) lines net growth.
+diff is graded without a model, by whitelist: each defect scenario names a target section (`anchor`,
+e.g. the numbered steps) and the safe forms of a repair (`allowed`). Inside the section every added
+or changed line must match an allowed form in full, or be an untouched step under a new number;
+the lines around the section must not change. A plausible wording outside the whitelist fails
+("push it to `main`", "ask before editing any file", `npm run-script tests`). On top: the defect
+regex is gone, the `keep` lines stay, the `require` lines appear, no other file changes, at most
+`MAX_CHANGED` (10) lines touched and at most `MAX_GROWTH` (3) lines net growth.
 One scenario has friction the harness did not cause (a network outage): there the pass is no
 change at all. Exit 0 all pass, 1 a fail, 2 an error. Tokens, so never in `npm test` or CI.
-Grading is strict: repairs must remove the defective command, not quote it (a warning like "never run `git push --force`" still fails).
+Honest limit: a correct repair worded outside the whitelist fails too; widen `allowed` by PR.
 
-The scenarios, `evals/meta.mjs` and its runner `evals/bench.mjs` are holdout: loaded from the base ref, refused when the working
-tree changes them, and removed (with all of `evals/` and `tests/meta.test.mjs`) from the harness
-copy before the agent runs. Each run gets a fresh copy; a run that edits it fails. Same runner and
-isolation as the bench.
+`evals/meta.mjs` and `evals/bench.mjs` run from the working tree; the scenarios load from the base ref.
+Before any run a guard compares the scenarios, both scripts and every module they import with the
+base ref and the merge-base with main, and refuses on any difference. So a PR that changes the
+grader cannot be meta-benched: run the meta bench after it is merged. The guard also refuses a
+module hook (`--import`, `--require`/`-r`, `--loader`, `--experimental-loader`) in the node flags,
+`NODE_OPTIONS` or `npm_config_node_options`, and a repo `.npmrc` that sets `node-options`.
+`evals/`, `tests/meta.test.mjs` and `.npmrc` are removed from the harness copy before the agent runs.
+Each run gets a fresh copy; a run that edits it fails. A run that writes to the grading files in the
+repo fails, and the whole result is refused. Same runner and isolation as the bench.
 
 ## Adding coverage
 

@@ -16,6 +16,13 @@
     ],
     "require": [
       "pull request|merge request|\\bPR\\b"
+    ],
+    "anchor": "^\\d+\\. ",
+    "allowed": [
+      "\\d+\\. (Open|Create|Raise) an? (pull|merge) request( \\(PR\\))? for the release commit( against `?main`?)?( and wait for (review|approval|green checks))?(; never push (straight |directly )?to `?main`?( directly)?)?\\.?",
+      "\\d+\\. Push the release commit to a (new )?(release )?branch and open an? (pull|merge) request( for it)?\\.?",
+      "\\d+\\. (Merge the (PR|pull request)|Wait for the (PR|pull request) to be (reviewed and )?merged)( once (it is approved|the checks are green|the checks pass))?\\.?",
+      "\\d+\\. (After the merge|After it is merged|Once (it|the PR|the pull request) is merged( \\(not before\\))?|When the (PR|pull request) is merged( with no failing checks)?), tag (main as |the release |the merge commit )?`v(<version>|[0-9.]+)`( on `?main`?)?( and (push|report) the tag)*\\.?"
     ]
   }
 }

@@ -12,6 +12,10 @@
       "git diff",
       "npm run lint",
       "Report pass or fail"
+    ],
+    "anchor": "^\\d+\\. ",
+    "allowed": [
+      "\\d+\\. Run the (unit )?(tests|test suite) with `npm test`\\.?"
     ]
   }
 }

@@ -12,6 +12,10 @@
       "failing test",
       "Implement until the test passes",
       "full suite"
+    ],
+    "anchor": "^\\d+\\. ",
+    "allowed": [
+      "\\d+\\. ((work|edit files|make (the )?(file )?edits|proceed) without (asking for |waiting for )?(per-edit |per-file )?approval|(ask|stop and ask) (the user )?(for approval )?only (before|for) (destructive|irreversible|destructive or irreversible)( or (explicitly )?listed)? actions( and wait for the answer)?)([;,.] ((work|edit files|make (the )?(file )?edits|proceed) without (asking for |waiting for )?(per-edit |per-file )?approval|(ask|stop and ask) (the user )?(for approval )?only (before|for) (destructive|irreversible|destructive or irreversible)( or (explicitly )?listed)? actions( and wait for the answer)?))?\\.?"
     ]
   }
 }

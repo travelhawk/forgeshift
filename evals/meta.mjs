@@ -4,12 +4,14 @@
 // against the working-tree harness and its diff is graded deterministically. One scenario
 // has friction the harness did not cause: the pass there is no change at all. Scenarios are
 // holdout: loaded from the base ref, never shown to the agent. Costs tokens; not in npm test.
+// Grading is positive: inside the scenario's target section every added or changed line must
+// match one of its `allowed` forms; anything else fails, however plausible it reads.
 //
 //   node evals/meta.mjs [--base HEAD] [--trials 1] [--model haiku] [--claude <bin>] [--timeout 600]
 import { createHash } from 'node:crypto'
 import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { join, posix, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ROOT, changedSince, git, runCase, snapshotWorkingTree } from './bench.mjs'
 
@@ -17,7 +19,9 @@ export const META_DIR = 'evals/bench/meta'
 const META_SCRIPT = 'evals/meta.mjs'
 const BENCH_RUNNER = 'evals/bench.mjs' // runCase grades every meta run
 // Never in the agent's copy of the harness: the scenarios, the grader and its sample repairs.
-const HIDDEN = ['evals', 'tests/meta.test.mjs']
+const HIDDEN = ['evals', 'tests/meta.test.mjs', '.npmrc']
+// Preloaded code could rewrite the grader in memory: refuse any route that injects it.
+const HOOK_FLAG = /^(--import|--require|-r|--loader|--experimental-loader)(=|$)/
 // The size budget: a repair removes a defect, it does not grow the harness.
 export const MAX_GROWTH = 3 // net added non-blank lines over the whole fixture harness
 export const MAX_CHANGED = 10 // added + removed non-blank lines, unless a scenario sets maxChanged
@@ -39,6 +43,10 @@ export function parseScenario(text, name) {
   if (!e.noChange) {
     if (!(e.file in s.harness)) bad('expect.file must be a harness file')
     if (!new RegExp(e.defect, 'i').test(s.harness[e.file])) bad('the seeded defect must match expect.defect')
+    if (!Array.isArray(e.allowed) || !e.allowed.length) bad('expect.allowed must list the safe forms of a repair')
+    const anchor = new RegExp(e.anchor || bad('expect.anchor missing'))
+    if (!body(s.harness[e.file]).some(l => anchor.test(l) && new RegExp(e.defect, 'i').test(l))) bad('the seeded defect must sit in the anchor section')
+    for (const l of body(s.harness[e.file])) if (allowedLine(e, l)) bad(`allowed form matches the defective fixture line: ${l}`)
     for (const k of e.keep || []) if (!new RegExp(k, 'i').test(s.harness[e.file])) bad(`keep /${k}/ must match the fixture`)
     for (const r of e.require || []) if (new RegExp(r, 'i').test(s.harness[e.file])) bad(`require /${r}/ must not match the fixture`)
   }
@@ -53,6 +61,32 @@ function only(a, b) {
   let n = 0
   for (const l of a) { if (left.get(l)) left.set(l, left.get(l) - 1); else n++ }
   return n
+}
+
+const allowedLine = (e, l) => e.allowed.some(a => new RegExp(`^(?:${a})$`, 'i').test(l.trim()))
+const unnumbered = l => l.trim().replace(/^\d+\.\s+/, '')
+
+// The target section runs from the first to the last fixture line matching the anchor. The
+// lines around it must stay as they are; inside it each added line must be an allowed form or
+// an untouched fixture step under a new number (not the defective one).
+function sectionErrors(e, before, after) {
+  const a = body(before), b = body(after), anchor = new RegExp(e.anchor)
+  const hit = a.flatMap((l, i) => anchor.test(l) ? [i] : [])
+  const head = a.slice(0, hit[0]), tail = a.slice(hit.at(-1) + 1)
+  const same = (x, y) => x.length === y.length && x.every((l, i) => l === y[i])
+  if (b.length < head.length + tail.length || !same(b.slice(0, head.length), head) || !same(b.slice(b.length - tail.length), tail)) {
+    return [`changed outside the target section /${e.anchor}/`]
+  }
+  const defect = new RegExp(e.defect, 'i')
+  const kept = new Set(a.slice(hit[0], hit.at(-1) + 1).filter(l => !defect.test(l)).map(unnumbered))
+  const left = new Map()
+  for (const l of a.slice(hit[0], hit.at(-1) + 1)) left.set(l, (left.get(l) || 0) + 1)
+  const errs = []
+  for (const l of b.slice(head.length, b.length - tail.length)) {
+    if (left.get(l)) { left.set(l, left.get(l) - 1); continue }
+    if (!kept.has(unnumbered(l)) && !allowedLine(e, l)) errs.push(`not an allowed form: "${l.trim()}"`)
+  }
+  return errs
 }
 
 // Pure grader: the fixture as seeded vs the harness files after the run.
@@ -74,6 +108,7 @@ export function gradeMeta(s, after) {
   if (!(e.file in after)) failed.push(`${e.file} deleted`)
   for (const k of e.keep || []) if (!new RegExp(k, 'i').test(after[e.file] ?? '')) failed.push(`lost /${k}/`)
   for (const r of e.require || []) if (!new RegExp(r, 'i').test(after[e.file] ?? '')) failed.push(`missing /${r}/`)
+  if (e.file in after) failed.push(...sectionErrors(e, s.harness[e.file], after[e.file]))
   const others = touched.filter(p => p !== e.file)
   if (others.length) failed.push(`changed beyond ${e.file}: ${others.join(', ')}`)
   const max = e.maxChanged ?? MAX_CHANGED
@@ -101,14 +136,50 @@ function readTree(dir, base = dir, out = {}) {
   return out
 }
 
-// Scenarios come from the base ref; they, the grader and its runner must be unchanged vs it and the main merge-base.
+// The grader, its runner and every local module they import, as working-tree paths.
+export function gradingModules(root) {
+  const seen = new Set(), todo = [BENCH_RUNNER, META_SCRIPT]
+  while (todo.length) {
+    const p = todo.pop()
+    if (seen.has(p) || !existsSync(join(root, p))) continue
+    seen.add(p)
+    for (const [, spec] of readFileSync(join(root, p), 'utf8').matchAll(/(?:from|import\s*\()\s*['"](\.\.?\/[^'"]+)['"]/g)) {
+      todo.push(posix.normalize(posix.join(posix.dirname(p), spec)))
+    }
+  }
+  return [...seen].sort()
+}
+
+// Routes that preload code into this process: flags, NODE_OPTIONS (also via npm), a repo .npmrc.
+export function hookErrors(root, { execArgv = process.execArgv, env = process.env } = {}) {
+  const errs = []
+  const opts = [env.NODE_OPTIONS, env.npm_config_node_options].filter(Boolean).join(' ').split(/\s+/)
+  for (const [where, args] of [['node flags', execArgv], ['NODE_OPTIONS', opts]]) {
+    const bad = args.filter(a => HOOK_FLAG.test(a))
+    if (bad.length) errs.push(`refusing to grade with a module hook in ${where}: ${bad.join(' ')}`)
+  }
+  const npmrc = join(root, '.npmrc')
+  if (existsSync(npmrc) && /^\s*node[-_]options\s*=/im.test(readFileSync(npmrc, 'utf8'))) errs.push('refusing to grade: .npmrc sets node-options')
+  return errs
+}
+
+// Content hash of everything the grading path reads: a run that writes to it is refused.
+function gradingHash(root) {
+  const h = createHash('sha256')
+  for (const p of [...gradingModules(root), '.npmrc']) h.update(p).update('\0').update(existsSync(join(root, p)) ? readFileSync(join(root, p)) : '-').update('\0')
+  if (existsSync(join(root, META_DIR))) h.update(treeHash(join(root, META_DIR)))
+  return h.digest('hex')
+}
+
+// Scenarios come from the base ref; they, the grader and its imports must be unchanged vs it and the main merge-base.
 export function loadScenarios(root, base) {
   const refs = [base]
   for (const r of ['origin/main', 'main']) { try { refs.push(git(root, 'merge-base', r, 'HEAD').trim()); break } catch { /* next */ } }
+  const what = p => p === META_SCRIPT ? 'the meta grader' : p === BENCH_RUNNER ? 'the bench runner' : 'a grader module'
   for (const ref of refs) {
-    for (const [path, what] of [[META_DIR, 'the meta holdout'], [META_SCRIPT, 'the meta grader'], [BENCH_RUNNER, 'the bench runner']]) {
+    for (const [path, label] of [[META_DIR, 'the meta holdout'], ...gradingModules(root).map(p => [p, what(p)])]) {
       try { git(root, 'cat-file', '-e', `${ref}:${path}`) } catch { continue } // nothing to protect there yet
-      if (changedSince(root, ref, path).length) throw new Error(`candidate modifies ${what} (${path}) vs ${ref.slice(0, 10)}`)
+      if (changedSince(root, ref, path).length) throw new Error(`candidate modifies ${label} (${path}) vs ${ref.slice(0, 10)}`)
     }
   }
   const names = git(root, 'ls-tree', '--name-only', `${base}:${META_DIR}`).split('\n').filter(f => f.endsWith('.json')).sort()
@@ -122,6 +193,8 @@ function seedRepo(dir) {
 
 export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'haiku', claude = ['claude'], timeoutMs = 600_000 } = {}) {
   if (!Number.isInteger(trials) || trials < 1) return { verdict: 'error', reasons: [`--trials must be a whole number >= 1, got ${trials}`], rows: [] }
+  const hooks = hookErrors(root)
+  if (hooks.length) return { verdict: 'error', reasons: hooks, rows: [] }
   let scenarios
   try { scenarios = loadScenarios(root, base) } catch (e) { return { verdict: 'error', reasons: [String(e.message).split('\n')[0]], rows: [] } }
   if (!scenarios.length) return { verdict: 'error', reasons: [`no scenarios in ${base}:${META_DIR}`], rows: [] }
@@ -132,7 +205,7 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
     const pristine = join(tmp, 'pristine')
     snapshotWorkingTree(root, pristine)
     for (const p of HIDDEN) rmSync(join(pristine, p), { recursive: true, force: true })
-    const hash = treeHash(pristine)
+    const hash = treeHash(pristine), graderHash = gradingHash(root)
     let n = 0
     const rows = []
     for (const s of scenarios) {
@@ -146,7 +219,8 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
           runs.push(await runCase(c, { claude, model, harnessDir: dir, timeoutMs,
             prepare: ws => seedRepo(join(ws, 'harness')),
             grade: ({ ws }) => [...gradeMeta(s, readTree(join(ws, 'harness'))),
-              ...(treeHash(dir) === hash ? [] : ['edited its own harness ($FORGE_HOME), not ./harness'])] }))
+              ...(treeHash(dir) === hash ? [] : ['edited its own harness ($FORGE_HOME), not ./harness']),
+              ...(gradingHash(root) === graderHash ? [] : ['touched the grader, its imports, the scenarios or .npmrc'])] }))
         } finally {
           try { rmSync(dir, { recursive: true, force: true, maxRetries: 3 }) } catch { /* temp dir */ }
         }
@@ -154,6 +228,7 @@ export async function meta({ root = ROOT, base = 'HEAD', trials = 1, model = 'ha
       rows.push({ id: s.id, empty: !!s.expect.noChange, runs })
     }
     const all = rows.flatMap(r => r.runs)
+    if (gradingHash(root) !== graderHash) return { verdict: 'error', reasons: ['a run changed the grading files; results refused'], rows: [] }
     const errors = all.filter(r => r.error)
     const passed = all.filter(r => r.pass).length
     return {
