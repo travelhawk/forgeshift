@@ -119,6 +119,23 @@ Per item, in this order: **evidence locator → verified cause → the exact cha
 effect → falsifier.** The user approves or rejects each. A proposal presented without its
 locator is not ready to be approved.
 
+**Fresh-context review, before the bench.** You wrote the proposal, so you cannot judge it.
+Per approved change, spawn `forge-quench` with **only** three things: the cited evidence (error,
+transcript excerpt, commit), the harness text before, and the proposed diff. Never your
+reasoning or the ledger. It checks:
+
+- Does the change fix the cited friction at its cause?
+- Is it general, or overfit to this one run?
+- Is it the smallest change that works? Does it delete or weaken anything still needed?
+- Is the friction harness-caused at all? If not, the right answer is no change.
+- Does it conflict with another harness rule?
+
+It returns `approve`, `revise` or `reject`, with concrete fixes (a corrected diff is welcome).
+On `revise`, apply the fixes once and have it re-check once: **max 2 rounds**. Anything not
+`approve` by then is dropped and logged as `reject` with the reviewer's reason in
+`${FORGE_BENCH_LOG:-~/.forge/bench-decisions.md}`, so it is not proposed again. Only approved
+changes go to §5; the bench stays the hard gate.
+
 ## 5. Prove it — one change at a time, old harness vs new
 
 An approved change replaces the old harness only if it measurably wins on real runs. Needs
